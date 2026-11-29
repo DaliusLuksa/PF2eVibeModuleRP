@@ -1,0 +1,614 @@
+/* Party Hub window — two character columns side by side.
+   `.vibe-party-hub` is the WINDOW FRAME class: the template's root <section>
+   is discarded by v14's root-part rendering, so never style the wrapper. */
+.vibe-party-hub .window-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  font-size: var(--font-size-13);
+}
+
+.vibe-party-hub .ph-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.vibe-party-hub .ph-column {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #bbb;
+  border-radius: 5px;
+  padding: 0.5rem;
+}
+
+.vibe-party-hub .ph-empty {
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  text-align: center;
+}
+
+.vibe-party-hub .ph-empty button {
+  width: auto;
+}
+
+/* Header: portrait + vitals */
+.vibe-party-hub .ph-header {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.vibe-party-hub .ph-portrait {
+  flex: none;
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  object-position: top center;
+  border: 1px solid #bbb;
+  border-radius: 6px;
+}
+
+.vibe-party-hub .ph-vitals {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.vibe-party-hub .ph-name {
+  margin: 0 0 0.2rem;
+  border: none;
+  font-size: var(--font-size-16);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vibe-party-hub .ph-hp-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--font-size-12);
+  font-weight: bold;
+}
+
+.vibe-party-hub .ph-temp-label {
+  margin-top: 0.2rem;
+}
+
+.vibe-party-hub .ph-bar {
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+
+.vibe-party-hub .ph-bar > div {
+  height: 100%;
+  border-radius: 5px;
+}
+
+.vibe-party-hub .ph-hp-bar.ph-high > div { background: #3b9b3b; }
+.vibe-party-hub .ph-hp-bar.ph-mid > div { background: #c98a1c; }
+.vibe-party-hub .ph-hp-bar.ph-low > div { background: #b33030; }
+.vibe-party-hub .ph-temp-bar { height: 6px; }
+.vibe-party-hub .ph-temp-bar > div { background: #3d7fd1; }
+
+/* Divider: pf2e sub-nav flourishes around a thin line + section title */
+.vibe-party-hub .ph-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.75rem 0 0.4rem;
+}
+
+.vibe-party-hub .ph-flourish {
+  flex: none;
+  width: 2.5rem;
+  height: 1rem;
+  background: url("../../../systems/pf2e/assets/sheet/sub-nav-decoration.webp") center / contain no-repeat;
+}
+
+.vibe-party-hub .ph-mirror {
+  transform: scaleX(-1);
+}
+
+.vibe-party-hub .ph-line {
+  flex: 1;
+  height: 1px;
+  background: #5b0b0c;
+  opacity: 0.6;
+}
+
+.vibe-party-hub .ph-divider-title {
+  flex: none;
+  font-weight: bold;
+  font-size: var(--font-size-14);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* Sections (Actions / Reactions / Free Actions) share ONE scroll area
+   under the header, so a long list never pushes the header away. */
+.vibe-party-hub .ph-sections {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+/* Section list (Compendium-Browser row recipe) */
+.vibe-party-hub .ph-actions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.vibe-party-hub .ph-action {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.125rem 0.25rem;
+  min-height: 2rem;
+}
+
+.vibe-party-hub .ph-action:nth-child(odd) {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.vibe-party-hub .ph-action:hover {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.vibe-party-hub .ph-icon {
+  position: relative;
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  width: 2rem;
+  height: 2rem;
+  max-width: 2rem;
+  overflow: hidden;
+  border: 1px solid #999;
+  border-radius: 3px;
+}
+
+.vibe-party-hub .ph-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  object-fit: cover;
+}
+
+/* Chat bubble on hover, like the pf2e sheet's item-to-chat image: the
+   overlay fills the whole framed icon (explicit box, not font metrics). */
+.vibe-party-hub .ph-icon > i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: var(--font-size-14);
+  line-height: 1;
+}
+
+.vibe-party-hub .ph-icon:hover > i {
+  display: flex;
+}
+
+/* "[1] / 1 per day" — same shape as the pf2e sheet's frequency field */
+.vibe-party-hub .ph-frequency {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: var(--font-size-12);
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-frequency input {
+  width: 2rem;
+  height: 1.5rem;
+  padding: 0;
+  text-align: center;
+}
+
+.vibe-party-hub .ph-action-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vibe-party-hub .ph-toggle {
+  flex: none;
+}
+
+.vibe-party-hub .ph-use {
+  flex: none;
+  width: auto;
+  height: 1.6rem;
+  line-height: 1;
+  padding: 0 0.6rem;
+  font-size: var(--font-size-12);
+}
+
+/* Used this round: crossed out like an expended prepared spell */
+.vibe-party-hub .ph-used .ph-action-name {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
+.vibe-party-hub .ph-used .ph-icon img {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.vibe-party-hub .ph-none {
+  padding: 0.25rem;
+  font-style: italic;
+  opacity: 0.7;
+}
+
+/* Attacks: two-line strike rows (name, then the sheet's button groups) */
+.vibe-party-hub .ph-strike {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0.25rem;
+}
+
+.vibe-party-hub .ph-attacks > li:nth-child(odd) {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.vibe-party-hub .ph-strike:hover {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.vibe-party-hub .ph-strike-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.vibe-party-hub .ph-strike-body > .ph-action-name {
+  font-weight: bold;
+}
+
+.vibe-party-hub .ph-attack-buttons,
+.vibe-party-hub .ph-aux {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.vibe-party-hub .ph-alt-usage {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.vibe-party-hub .ph-alt-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: none;
+}
+
+.vibe-party-hub .ph-tag,
+.vibe-party-hub .ph-aux-btn,
+.vibe-party-hub .ph-trait {
+  flex: none;
+  width: auto;
+  height: 1.4rem;
+  min-height: 0;
+  line-height: 1;
+  margin: 0;
+  padding: 0 0.4rem;
+  font-size: var(--font-size-11);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.vibe-party-hub .ph-tag.ph-damage {
+  background: rgba(91, 11, 12, 0.55);
+  color: #fff;
+  border-color: rgba(91, 11, 12, 0.8);
+}
+
+.vibe-party-hub .ph-trait {
+  padding: 0 0.3rem;
+}
+
+.vibe-party-hub .ph-trait.selected {
+  background: rgba(61, 127, 209, 0.55);
+  color: #fff;
+}
+
+.vibe-party-hub .ph-tag .action-glyph,
+.vibe-party-hub .ph-aux-btn .action-glyph {
+  font-family: "Pathfinder2eActions", var(--font-primary);
+  font-size: 0.95em;
+  line-height: 1;
+}
+
+.vibe-party-hub .ph-aux-select {
+  height: 1.2rem;
+  max-width: 7rem;
+  padding: 0 0.2rem;
+  font-size: var(--font-size-11);
+}
+
+.vibe-party-hub .ph-ammo {
+  height: 1.5rem;
+  font-size: var(--font-size-12);
+  max-width: 100%;
+}
+
+.vibe-party-hub .ph-hands {
+  font-size: var(--font-size-11);
+  font-style: italic;
+  opacity: 0.75;
+}
+
+/* Action icons (pf2e's own OneAction/TwoActions/... images) inside buttons.
+   The images are pure black glyphs → inverted to white on dark buttons. */
+.vibe-party-hub .ph-glyph {
+  flex: none;
+  width: auto;
+  height: 0.85rem;
+  border: none;
+  margin: 0;
+  padding: 0;
+  vertical-align: middle;
+  filter: invert(1);
+}
+
+.vibe-party-hub.themed.theme-light .ph-aux-btn .ph-glyph {
+  filter: none;
+}
+
+/* Sheet look for attack buttons (pf2e `.tag` + `tag_secondary` values):
+   blue Strike/MAP buttons, trait-red Damage/Critical, small uppercase. */
+.vibe-party-hub .ph-tag {
+  font-family: var(--sans-serif, inherit);
+  font-size: var(--font-size-10);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border: none;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
+  color: var(--color-text-trait, #fff);
+}
+
+.vibe-party-hub .ph-tag.ph-strike-btn {
+  background: var(--color-pf-secondary, #171f69);
+}
+
+.vibe-party-hub .ph-tag.ph-damage {
+  background: var(--color-bg-trait, #5e0000);
+  border-color: transparent;
+}
+
+.vibe-party-hub .ph-tag:not(:disabled):hover {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
+  text-shadow: 0 0 2px var(--text-light, #fff);
+}
+
+/* ARMOR CLASS block — port of the pf2e sheet sidebar `.armor-class`
+   (same grid, shield-blue/shield-red art, stat badges). */
+.vibe-party-hub .ph-armor-class {
+  position: relative;
+  display: grid;
+  grid: "ac shield-hp shield-footer" 4.625rem "shield-data shield-data shield-data" auto / 4.125rem 3.75rem auto;
+  column-gap: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.vibe-party-hub .ph-armor-class.ph-no-shield {
+  grid: "ac ." 4.625rem / 4.125rem auto;
+}
+
+.vibe-party-hub .ph-ac,
+.vibe-party-hub .ph-shield-hp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  height: 4.625rem;
+  padding: 0.875rem 0.625rem 0;
+  text-align: center;
+  color: #fff;
+}
+
+.vibe-party-hub .ph-ac {
+  grid-area: ac;
+  background: url("../../../systems/pf2e/assets/sheet/shield-blue.webp") no-repeat center center / contain;
+}
+
+.vibe-party-hub .ph-shield-hp {
+  grid-area: shield-hp;
+  background: url("../../../systems/pf2e/assets/sheet/shield-red.webp") no-repeat center center / contain;
+}
+
+.vibe-party-hub .ph-ac-value,
+.vibe-party-hub .ph-shield-hp input {
+  width: 3rem;
+  font-family: var(--serif, serif);
+  font-size: var(--font-size-26);
+  line-height: 1.1;
+  color: #fff;
+}
+
+.vibe-party-hub .ph-shield-hp input {
+  height: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+}
+
+.vibe-party-hub .ph-shield-hp input:disabled {
+  color: var(--color-pf-tertiary, #ccc);
+}
+
+.vibe-party-hub .ph-sidebar-label {
+  font-size: var(--font-size-9, 0.55rem);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  white-space: normal;
+}
+
+.vibe-party-hub .ph-shield-max-status {
+  grid-area: shield-footer;
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  justify-self: center;
+  gap: 0.25rem;
+}
+
+.vibe-party-hub .ph-max {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.vibe-party-hub .ph-max .ph-sidebar-label {
+  width: 6em;
+  text-align: center;
+}
+
+.vibe-party-hub .ph-max-value {
+  font: normal var(--font-size-26)/1em var(--serif, serif);
+  color: var(--color-pf-tertiary, #ccc);
+}
+
+.vibe-party-hub .ph-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+}
+
+.vibe-party-hub .ph-shield-stats {
+  grid-area: shield-data;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin: 0.4rem 0 0;
+  padding: 0 0.25rem;
+}
+
+.vibe-party-hub .ph-shield-stats li {
+  display: flex;
+  align-items: center;
+}
+
+.vibe-party-hub .ph-shield-label {
+  flex: none;
+  height: 1.25rem;
+  width: auto;
+  position: relative;
+  z-index: 1;
+}
+
+.vibe-party-hub .ph-shield-label path {
+  fill: var(--color-pf-tertiary-light, #e5d9c5);
+}
+
+.vibe-party-hub .ph-shield-label text {
+  fill: var(--color-pf-primary-dark, #3a0000);
+}
+
+.vibe-party-hub .ph-stat-value {
+  flex: 1;
+  height: 1.25rem;
+  margin-left: -0.5rem;
+  padding-left: 0.5rem;
+  border: 1px solid #956d58;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), inset 0 0 4px rgba(0, 0, 0, 0.5);
+  color: var(--color-pf-tertiary, #ccc);
+  font-size: var(--font-size-14);
+  line-height: 1.15rem;
+  text-align: center;
+}
+
+/* Sheet header's "Modifiers" button — top-right of the block */
+.vibe-party-hub .ph-modifiers-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: auto;
+  height: 1.3rem;
+  line-height: 1;
+  padding: 0 0.45rem;
+  font-size: var(--font-size-11);
+}
+
+/* AC modifiers tooltip (rendered by Foundry's tooltip, outside the window) */
+.ph-modifiers-tooltip h4 {
+  margin: 0 0 0.25rem;
+  border: none;
+}
+
+.ph-modifiers-tooltip ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ph-modifiers-tooltip li {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: var(--font-size-12);
+}
+
+.ph-modifiers-tooltip li.ph-no-effect {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+.ph-modifiers-tooltip .ph-mod-type {
+  font-size: var(--font-size-10);
+  text-transform: uppercase;
+  opacity: 0.8;
+  min-width: 5.5rem;
+}
+
+.ph-modifiers-tooltip .ph-mod-label {
+  flex: 1;
+}
+
+.ph-modifiers-tooltip .ph-mod-value {
+  font-weight: bold;
+}

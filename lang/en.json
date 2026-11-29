@@ -332,6 +332,36 @@
         "removed": "Light on {target} expired — moved beyond {range} ft from {caster}"
       }
     },
+    "treatWounds": {
+      "dialog": {
+        "title": "[Vibed] Treat Wounds / Battle Medicine",
+        "intro": "One check covers every target. Targets: {targets} (Treat Wounds max: {max}). Healing, Wounded removal and immunity are applied automatically.",
+        "noToolkit": "You don't have a healer's toolkit on your character!",
+        "toolkitStowed": "Your healer's toolkit is stowed: wear or hold it to use it.",
+        "action": "Action:",
+        "inCombat": "{name} is in an active encounter, so only Battle Medicine is available.",
+        "use": "Use selected action",
+        "cancel": "Cancel"
+      },
+      "notify": {
+        "oneHealer": "Select exactly one token as the healer.",
+        "noTargets": "Target at least one creature to heal.",
+        "untrained": "Medicine is not trained and you don't have a feat or feature that lets you use another skill.",
+        "untrainedAction": "{name} is not trained enough to use {action}.",
+        "noSkill": "{name} doesn't have the selected skill.",
+        "inCombatNoBM": "{name} is in an active encounter: Treat Wounds can't be used in combat and they don't have Battle Medicine.",
+        "bmNoToolkit": "You can't use Battle Medicine without a healer's toolkit.",
+        "twNoToolkit": "You can't Treat Wounds without a healer's toolkit, Healing Plaster, or Right-Hand Blood.",
+        "tooMany": "Too many targets ({count}) for {action}. You can target at most {max}.",
+        "noEligible": "No eligible targets for {action}.",
+        "failed": "Treat Wounds failed - see the console (F12) for details.",
+        "immune": "currently immune to {action} by {healer} - skipped",
+        "dead": "dead - skipped",
+        "invalid": "not a creature - skipped",
+        "noGm": "No GM connected - results for {name} were not applied.",
+        "applyFailed": "Could not apply the results to {name} - see the console (F12)."
+      }
+    },
     "monkFlurry": {
       "keybindName": "Flurry of Blows (Monk)",
       "keybindHint": "Controlled monk makes Flurry of Blows against the targeted creature.",
@@ -344,7 +374,7 @@
         "noGm": "No GM connected — could not apply condition to {name}."
       }
     },
-      "settings": {
+    "settings": {
       "categories": {
         "template-effects": "Template Effects settings",
         "spell-effects": "New Spell Effects",
@@ -367,11 +397,14 @@
         "dying-automation": "Dying Automation settings",
         "light-tether": "Light Tether settings",
         "flanking-offguard": "Flanking settings",
-          "monk-flurry": "Monk Flurry settings",
-          "ranger-hub": "Ranger Hub settings",
+        "monk-flurry": "Monk Flurry settings",
+        "ranger-hub": "Ranger Hub settings",
         "fixes": "Fixes",
         "instant-hidden-rolls": "Dice So Nice Tweaks",
-        "calendaria-combat-clock": "Calendaria changes"
+        "calendaria-combat-clock": "Calendaria changes",
+        "guardian": "Guardian settings",
+        "treat-wounds": "Treat Wounds settings",
+        "party-hub": "Party Hub settings"
       },
       "frightened-decay": {
         "enabled": {
@@ -467,6 +500,12 @@
         "enabled": {
           "name": "Enable Ranger Flurry",
           "hint": "Adds a Flurry button to the Ranger Hub that opens a two-shot Hunted Shot window (ammo per shot + Shoot). Validates ranger, target, feat and marked prey, rolls both Strikes with MAP, combines damage on double hits, auto-handles Gravity Weapon on the first landed hit, and applies Immobilized on crits against the hunted prey (Weapon Expertise). Flourish: once per turn."
+        }
+      },
+      "guardian-stances": {
+        "enabled": {
+          "name": "Enable Guardian Hampering Stance & Lock Down",
+          "hint": "Hampering Stance applies 'Stance: Hampering Stance' when used, and Lock Down gets an 'Effect: Lock Down' link. While the stance is active, a square 5-foot area attached to the guardian's token follows it and is difficult terrain for the guardian's enemies only. Lock Down can only be applied while its guardian is in Hampering Stance, and is removed automatically at the start of the guardian's next turn or when that guardian locks down another creature. Players dropping Lock Down on enemies they don't own are routed through a connected GM."
         }
       },
       "ranger-hunt-prey": {
@@ -603,50 +642,103 @@
           "hint": "When on, flanking also counts when the two attackers are on adjacent (perpendicular) sides — 90° as well as the normal 180° opposite. Off by default (strict PF2e rules: only opposite sides)."
         }
       },
-        "handlebars-fix": {
-          "enabled": {
-            "name": "Fix Broken Handlebars Helpers (Parlor compat)",
-            "hint": "Restores Foundry's variadic `or`/`and` Handlebars helpers after modules like Parlor overwrite them with 2-argument versions. PF2e's spell card needs `{{or a b c d}}` (4 args) for the Place template button — without this the button never renders."
-          }
-        },
-        "instant-hidden-rolls": {
-          "enabled": {
-            "name": "Instant Hidden GM Rolls (No 3D Dice)",
-            "hint": "When the GM makes a hidden roll (GM Roll, Blind Roll, or Self Roll), skip Dice So Nice 3D dice entirely and show the chat result instantly. Public GM rolls and all player rolls still play their normal 3D animation. Requires Dice So Nice."
-          }
-        },
-        "monk-flurry": {
-          "enabled": {
-            "name": "Enable Monk Flurry Automation",
-            "hint": "Adds the Flurry of Blows macro (Ctrl+Alt+F or Feature Hub) for monks: rolls two Wolf Jaws/Fist Strikes with MAP, combines damage, rolls the Stunning Blows Fort save with incapacitation, and does Wolf Stance trip attempts when flanking (90-degree house rule). Flourish: once per turn."
-          }
-        },
-        "calendaria-combat-clock": {
-          "enabled": {
-            "name": "Enable Calendaria Combat Clock Fixes",
-            "hint": "Patches Calendaria's real-time clock while Calendaria is active. Adds a tri-state combat behaviour (pause / real-time / per-round) plus an option to show seconds on the HUD. Per-round mode pauses the wall-clock during combat and instead advances the world time by the calendar's secondsPerRound (normally 6 s) each time the combat round increments — once per full round, not per turn. Requires Calendaria."
-          },
-          "mode": {
-            "name": "Combat Clock Behaviour",
-            "hint": "How Calendaria's clock behaves during combat. Pause = stop completely (no time passes in combat). Real-time = classic Calendaria wall-clock keeps ticking even on your turn. Per-round = freeze the wall-clock and advance exactly the calendar's secondsPerRound (e.g. 6 s) after each full combat round completes. Transfer between modes applies immediately (GM only); players see the new mode after their next reload."
-          },
-          "hudSeconds": {
-            "name": "Show Seconds on HUD",
-            "hint": "When on, forces Calendaria's HUD time to HH:mm:ss (time24Sec). When off, restores whatever the world had before. Useful to verify that 6 s bumps actually land. Only the GM can write the Calendaria display format; players see it after the GM toggles it."
-          }
-        },
-        "timed-regeneration": {
-          "enabled": {
-            "name": "Enable Timed Regeneration (Aeon Stone etc.)",
-            "hint": "While active, creatures with Effect: Aeon Stone Resonance (Pearly White Spindle) regain 1 HP every 60 seconds of world time (10 rounds), even at 0 HP, up to their max — no chat spam. Time comes from Calendaria or any worldTime advance. Extendable: other effects can register different intervals (1h, 1d) via TimedRegenerationTool.register() or the pf2e-vibemodulerp.timedTick hook."
-          }
-        },
-        "trait-propagation": {
-          "enabled": {
-            "name": "Enable Trait Propagation for Effects",
-            "hint": "When an effect, condition or affliction is added to an actor, copies missing traits (mental, emotion, auditory, etc., plus rarity/traditions) from its origin spell or feat into the effect before the system's immunity checks run. This makes mindless creatures correctly immune to mental effects and fixes other trait-based immunities where the effect compendium entry is missing traits."
-          }
+      "handlebars-fix": {
+        "enabled": {
+          "name": "Fix Broken Handlebars Helpers (Parlor compat)",
+          "hint": "Restores Foundry's variadic `or`/`and` Handlebars helpers after modules like Parlor overwrite them with 2-argument versions. PF2e's spell card needs `{{or a b c d}}` (4 args) for the Place template button — without this the button never renders."
         }
+      },
+      "instant-hidden-rolls": {
+        "enabled": {
+          "name": "Instant Hidden GM Rolls (No 3D Dice)",
+          "hint": "When the GM makes a hidden roll (GM Roll, Blind Roll, or Self Roll), skip Dice So Nice 3D dice entirely and show the chat result instantly. Public GM rolls and all player rolls still play their normal 3D animation. Requires Dice So Nice."
+        }
+      },
+      "treat-wounds": {
+        "enabled": {
+          "name": "Enable [Vibed] Treat Wounds and Battle Medicine",
+          "hint": "Module version of the Workbench Treat Wounds and Battle Medicine macro (Quick Actions or the [Vibed] macro compendium). One Medicine check covers every target (Ward Medic: up to 2/4/8 by Medicine rank; Battle Medicine is always 1). Healing or critical-failure damage, Risky Surgery damage, Wounded removal and the immunity effect are applied automatically; targets you don't own are handled by a connected GM. Treat Wounds is only blocked when the healer is a combatant in a running encounter."
+        }
+      },
+      "monk-flurry": {
+        "enabled": {
+          "name": "Enable Monk Flurry Automation",
+          "hint": "Adds the Flurry of Blows macro (Ctrl+Alt+F or Feature Hub) for monks: rolls two Wolf Jaws/Fist Strikes with MAP, combines damage, rolls the Stunning Blows Fort save with incapacitation, and does Wolf Stance trip attempts when flanking (90-degree house rule). Flourish: once per turn."
+        }
+      },
+      "calendaria-combat-clock": {
+        "enabled": {
+          "name": "Enable Calendaria Combat Clock Fixes",
+          "hint": "Patches Calendaria's real-time clock while Calendaria is active. Adds a tri-state combat behaviour (pause / real-time / per-round) plus an option to show seconds on the HUD. Per-round mode pauses the wall-clock during combat and instead advances the world time by the calendar's secondsPerRound (normally 6 s) each time the combat round increments — once per full round, not per turn. Also keeps players' clocks in sync: every Calendaria advance interval (default 60 s) the Primary GM re-broadcasts whether the clock is running, and saves the ticking time itself if Calendaria saves stopped landing (otherwise players stay frozen while the GM clock looks fine). Joining or reloading players sync as soon as Calendaria finishes loading. Requires Calendaria."
+        },
+        "mode": {
+          "name": "Combat Clock Behaviour",
+          "hint": "How Calendaria's clock behaves during combat. Pause = stop completely (no time passes in combat). Real-time = classic Calendaria wall-clock keeps ticking even on your turn. Per-round = freeze the wall-clock and advance exactly the calendar's secondsPerRound (e.g. 6 s) after each full combat round completes. Transfer between modes applies immediately (GM only); players see the new mode after their next reload."
+        },
+        "hudSeconds": {
+          "name": "Show Seconds on HUD",
+          "hint": "When on, forces Calendaria's HUD time to HH:mm:ss (time24Sec). When off, restores whatever the world had before. Useful to verify that 6 s bumps actually land. Only the GM can write the Calendaria display format; players see it after the GM toggles it."
+        }
+      },
+      "timed-regeneration": {
+        "enabled": {
+          "name": "Enable Timed Regeneration (Aeon Stone etc.)",
+          "hint": "While active, creatures with Effect: Aeon Stone Resonance (Pearly White Spindle) regain 1 HP every 60 seconds of world time (10 rounds), even at 0 HP, up to their max — no chat spam. Time comes from Calendaria or any worldTime advance. Extendable: other effects can register different intervals (1h, 1d) via TimedRegenerationTool.register() or the pf2e-vibemodulerp.timedTick hook."
+        }
+      },
+      "trait-propagation": {
+        "enabled": {
+          "name": "Enable Trait Propagation for Effects",
+          "hint": "When an effect, condition or affliction is added to an actor, copies missing traits (mental, emotion, auditory, etc., plus rarity/traditions) from its origin spell or feat into the effect before the system's immunity checks run. This makes mindless creatures correctly immune to mental effects and fixes other trait-based immunities where the effect compendium entry is missing traits."
+        }
+      },
+      "party-hub": {
+        "enabled": {
+          "name": "Enable Party Hub",
+          "hint": "Adds a Party Hub window (Feature Hub button or Ctrl+Alt+P) showing two characters of your choice side by side: portrait, HP and their actions, reactions and free actions. Pick the characters with the gear button in the window title bar (saved per user). Used entries are crossed out until the start of that character's next turn; per-day entries follow their own count and refresh on rest."
+        },
+        "assignments": {
+          "name": "Party Hub characters",
+          "hint": "Internal: which characters are shown in the Party Hub columns."
+        }
+      }
+    },
+    "guardianStances": {
+      "behaviorLabel": "Hampering Stance Terrain (enemies only)",
+      "regionName": "Hampering Stance ({name})",
+      "notify": {
+        "noOrigin": "Lock Down has no recorded guardian (dragged from the compendium?), so it won't be removed automatically. Drag it from the Lock Down chat card or the guardian's sheet instead.",
+        "noGm": "Couldn't apply Lock Down to {name}: no GM is connected to apply it for you.",
+        "noGmStance": "Hampering Stance terrain for {name} needs a connected GM to create it.",
+        "noStance": "{name} is not in Hampering Stance, so Lock Down can't be used."
+      }
+    },
+    "partyHub": {
+      "title": "Party Hub",
+      "keybindName": "Open the Party Hub window",
+      "keybindHint": "Opens or closes the Party Hub window (default: Ctrl+Alt+P).",
+      "assignTitle": "Assign characters",
+      "leftLabel": "Left column",
+      "rightLabel": "Right column",
+      "none": "(none)",
+      "save": "Save",
+      "cancel": "Cancel",
+      "emptySide": "No character assigned to this side.",
+      "hp": "HP",
+      "tempHp": "Temp HP",
+      "actions": "Actions",
+      "use": "Use",
+      "toChat": "Post to chat",
+      "markUsed": "Mark as used",
+      "markUnused": "Mark as unused",
+      "noActions": "No actions.",
+      "reactions": "Reactions",
+      "freeActions": "Free Actions",
+      "noReactions": "No reactions.",
+      "noFreeActions": "No free actions.",
+      "attacks": "Attacks",
+      "noAttacks": "No attacks.",
+      "reloadOnSheet": "Reload from the character sheet."
     }
   }
 }

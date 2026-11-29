@@ -1,10 +1,10 @@
 {
   "id": "pf2e-vibemodulerp",
   "title": "PF2e VibeModuleRP",
-  "version": "1.33.4",
+  "version": "1.35.0",
   "compatibility": {
     "minimum": "12",
-    "verified": "14.365"
+    "verified": "14.371"
   },
   "description": "Shows a targeting dialog when placing spell area templates and auto-applies the matching \"Spell Effect: <name>\" item from your compendiums to targeted creatures.",
   "authors": [
@@ -54,9 +54,25 @@
       "private": false
     },
     {
+      "label": "Guardian Effects",
+      "name": "guardian-effects",
+      "path": "packs/guardian-effects.db",
+      "type": "Item",
+      "system": "pf2e",
+      "private": false
+    },
+    {
       "label": "Monk Flurry Macro",
       "name": "monk-flurry-macro",
       "path": "packs/monk-flurry-macro.db",
+      "type": "Macro",
+      "system": "pf2e",
+      "private": false
+    },
+    {
+      "label": "Treat Wounds Macro",
+      "name": "treat-wounds-macro",
+      "path": "packs/treat-wounds-macro.db",
       "type": "Macro",
       "system": "pf2e",
       "private": false
@@ -77,7 +93,8 @@
     "styles/monk-flurry.css",
     "styles/ranger-hub.css",
     "styles/ranger-flurry.css",
-    "styles/quick-actions.css"
+    "styles/quick-actions.css",
+    "styles/party-hub.css"
   ],
   "languages": [
     {
@@ -96,7 +113,8 @@
   },
   "documentTypes": {
     "RegionBehavior": {
-      "areaEffects": {}
+      "areaEffects": {},
+      "hamperingTerrain": {}
     }
   },
   "socket": true,

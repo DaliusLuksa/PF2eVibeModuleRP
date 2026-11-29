@@ -7,6 +7,7 @@ import { HideCursorTool } from "./hide-cursor.js";
 import { EffectAutomatorTool } from "./effect-automator.js";
 import { RangerHubTool } from "./ranger-hub.js";
 import { QuickActionsTool } from "./quick-actions.js";
+import { PartyHubTool } from "./party-hub.js";
 
 const MODULE_ROOT = "modules/pf2e-vibemodulerp";
 
@@ -73,6 +74,14 @@ export class FeatureHubTool {
 			enabled: () => Manager.isEnabled(RangerHubTool.id),
 			visible: () => true,
 			open: () => RangerHubTool._toggleWindow()
+		},
+		{
+			id: "party-hub",
+			title: () => Manager.localize("partyHub.title"),
+			icon: "fa-solid fa-users",
+			enabled: () => Manager.isEnabled(PartyHubTool.id),
+			visible: () => true,
+			open: () => PartyHubTool._toggleWindow()
 		},
 		{
 			id: "quick-actions",

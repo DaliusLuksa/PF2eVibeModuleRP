@@ -14,9 +14,9 @@ const CONFIG_PATH = `${MODULE_ROOT}/data/quick-actions.json`;
  * added without code changes (world reload required).
  *
  * v1 entries:
- * - "Treat Wounds and Battle Medicine" (kind: macro) — resolves by world
- *   macro id first, then the Symon/Workbench compendium by pack+name, then
- *   the recorded compendium UUID. Click executes it.
+ * - "[Vibed] Treat Wounds and Battle Medicine" (kind: macro) — the module's
+ *   own port (TreatWoundsTool) from the `treat-wounds-macro` pack, resolved
+ *   by pack+name, then the recorded compendium UUID. Click executes it.
  * - "Demoralize" (kind: action) — the system's Demoralize action. Click
  *   runs exactly what the action's "Intimidation" inline link runs:
  *   `game.pf2e.actions.demoralize`, fully automatic (roll dialogs hidden
@@ -66,11 +66,10 @@ export class QuickActionsTool {
 			{
 				id: "treat-wounds-battle-medicine",
 				kind: "macro",
-				name: "Treat Wounds and Battle Medicine",
-				worldMacroId: "Dmwlp47393HlG6Ci",
-				pack: "xdy-pf2e-workbench.asymonous-benefactor-macros",
-				entryName: "Treat Wounds and Battle Medicine",
-				uuid: "Compendium.xdy-pf2e-workbench.asymonous-benefactor-macros.Macro.uI6B58l6g0ZnlUY6",
+				name: "[Vibed] Treat Wounds and Battle Medicine",
+				pack: "pf2e-vibemodulerp.treat-wounds-macro",
+				entryName: "[Vibed] Treat Wounds and Battle Medicine",
+				uuid: "Compendium.pf2e-vibemodulerp.treat-wounds-macro.Macro.VibeTreatWnds001",
 				img: "systems/pf2e/icons/conditions/wounded.webp"
 			},
 			{

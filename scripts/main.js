@@ -32,9 +32,12 @@ import { RangerHubTool } from "./tools/ranger-hub.js";
 import { RangerFlurryTool } from "./tools/ranger-flurry.js";
 import { RangerHuntPreyTool } from "./tools/ranger-hunt-prey.js";
 import { QuickActionsTool } from "./tools/quick-actions.js";
+import { GuardianStancesTool } from "./tools/guardian-stances.js";
+import { TreatWoundsTool } from "./tools/treat-wounds.js";
+import { PartyHubTool } from "./tools/party-hub.js";
 
 Hooks.once("init", () => {
-	Manager.register(TemplateEffectsTool).register(ShieldedArmTool).register(CalmEffectsTool).register(InvisibleTokenTool).register(HideCursorTool).register(SpellShieldTrackerTool).register(AttributeRollTool).register(PopoutInitiativeTool).register(PopoutSortableRepairTool).register(VolumePersistenceTool).register(SustainReminderTool).register(EffectAnimationTool).register(ActionTrackerTool).register(RollCounterTool).register(ClearTurnTargetsTool).register(FrightenedDecayTool).register(DyingAutomationTool).register(ShatteringGemTool).register(AreaEffectsTool).register(FeatureHubTool).register(EffectAutomatorTool).register(LightTetherTool).register(FlankingOffGuardTool).register(HandlebarsFixTool).register(InstantHiddenRollsTool).register(MonkFlurryTool).register(CalendariaCombatClockTool).register(TimedRegenerationTool).register(TraitPropagationTool).register(RangerHubTool).register(RangerFlurryTool).register(RangerHuntPreyTool).register(QuickActionsTool).registerSettings();
+	Manager.register(TemplateEffectsTool).register(ShieldedArmTool).register(CalmEffectsTool).register(InvisibleTokenTool).register(HideCursorTool).register(SpellShieldTrackerTool).register(AttributeRollTool).register(PopoutInitiativeTool).register(PopoutSortableRepairTool).register(VolumePersistenceTool).register(SustainReminderTool).register(EffectAnimationTool).register(ActionTrackerTool).register(RollCounterTool).register(ClearTurnTargetsTool).register(FrightenedDecayTool).register(DyingAutomationTool).register(ShatteringGemTool).register(AreaEffectsTool).register(FeatureHubTool).register(EffectAutomatorTool).register(LightTetherTool).register(FlankingOffGuardTool).register(HandlebarsFixTool).register(InstantHiddenRollsTool).register(MonkFlurryTool).register(CalendariaCombatClockTool).register(TimedRegenerationTool).register(TraitPropagationTool).register(RangerHubTool).register(RangerFlurryTool).register(RangerHuntPreyTool).register(QuickActionsTool).register(GuardianStancesTool).register(TreatWoundsTool).register(PartyHubTool).registerSettings();
 	Manager.initialize();
 	Manager.boot();
 });

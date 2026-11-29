@@ -4,7 +4,7 @@ A personal collection of quality-of-life tools for **Pathfinder 2e** on **Foundr
 
 ## Requirements
 
-- Foundry VTT v12 or newer (verified on v14.365)
+- Foundry VTT v12 or newer (verified on v14.371)
 - The official [PF2e system](https://foundryvtt.com/packages/pf2e)
 
 ## Installation

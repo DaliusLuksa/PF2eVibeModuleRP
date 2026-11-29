@@ -1,0 +1,204 @@
+{{#*inline "phAttackDamage"}}
+<div class="ph-attack-buttons">
+    {{#each variants as |variant|}}
+    <button type="button" class="ph-tag ph-strike-btn" data-ph-variant="{{variant.index}}" {{#if ../disabled}}disabled{{/if}}>
+        {{#if ../isStrike}}{{#if variant.first}}<span class="ph-tag-name">{{@root.labels.strike}}</span> {{#if ../glyphIcon}}<img class="ph-glyph" src="{{../glyphIcon}}" alt="{{../glyph}}">{{else}}<span class="action-glyph">{{../glyph}}</span>{{/if}} {{/if}}{{variant.label}}{{else}}{{variant.label}} {{#if ../glyphIcon}}<img class="ph-glyph" src="{{../glyphIcon}}" alt="{{../glyph}}">{{else}}<span class="action-glyph">{{../glyph}}</span>{{/if}}{{/if}}
+    </button>
+    {{/each}}
+    {{#if dealsDamage}}
+    <button type="button" class="ph-tag ph-damage" data-ph-damage="damage">{{@root.labels.damage}}</button>
+    <button type="button" class="ph-tag ph-damage" data-ph-damage="critical">{{@root.labels.critical}}</button>
+    {{#if doubleBarrel}}
+    <button type="button" class="ph-trait{{#if doubleBarrel.selected}} selected{{/if}}" data-ph-weapon-trait data-trait="double-barrel" data-tooltip="{{@root.labels.doubleBarrel}}"><i class="fa-solid fa-explosion fa-rotate-90"></i></button>
+    {{/if}}
+    {{#each versatile as |option|}}
+    <button type="button" class="ph-trait{{#if option.selected}} selected{{/if}}" value="{{option.value}}" data-ph-weapon-trait data-trait="versatile" data-tooltip="{{option.label}}" {{#if option.selected}}disabled{{/if}}><i class="fa-solid fa-{{option.glyph}} fa-fw"></i></button>
+    {{/each}}
+    {{/if}}
+</div>
+{{/inline}}
+<section class="vibe-party-hub">
+    <div class="ph-columns">
+        {{#each columns as |col|}}
+        {{#if col.empty}}
+        <div class="ph-column ph-empty">
+            <p>{{@root.i18n 'emptySide'}}</p>
+            <button type="button" data-ph-assign><i class="fa-solid fa-gear"></i> {{@root.i18n 'assignTitle'}}</button>
+        </div>
+        {{else}}
+        <div class="ph-column" data-actor-id="{{col.actorId}}">
+            <div class="ph-header">
+                <img class="ph-portrait" src="{{col.img}}" alt="{{col.name}}" width="96" height="96">
+                <div class="ph-vitals">
+                    <h3 class="ph-name">{{col.name}}</h3>
+                    <div class="ph-hp-label">
+                        <span>{{@root.i18n 'hp'}}</span>
+                        <span class="ph-hp-value">{{col.hp.value}} / {{col.hp.max}}</span>
+                    </div>
+                    <div class="ph-bar ph-hp-bar ph-{{col.hpState}}"><div style="width: {{col.hp.pct}}%"></div></div>
+                    <div class="ph-hp-label ph-temp-label">
+                        <span>{{@root.i18n 'tempHp'}}</span>
+                        <span class="ph-hp-value">{{col.hp.temp}}</span>
+                    </div>
+                    <div class="ph-bar ph-temp-bar"><div style="width: {{col.hp.tempPct}}%"></div></div>
+                </div>
+            </div>
+
+            {{!-- ARMOR CLASS — port of the sheet sidebar block (sidebar.hbs) --}}
+            <div class="ph-divider">
+                <span class="ph-flourish"></span>
+                <span class="ph-line"></span>
+                <span class="ph-divider-title">{{@root.labels.armorClass}}</span>
+                <span class="ph-line"></span>
+                <span class="ph-flourish ph-mirror"></span>
+            </div>
+            <div class="ph-armor-class{{#unless col.defense.shield}} ph-no-shield{{/unless}}">
+                <div class="ph-ac">
+                    <span class="ph-ac-value">{{col.defense.ac}}</span>
+                    <span class="ph-sidebar-label">{{@root.labels.acShort}}</span>
+                </div>
+                {{#with col.defense.shield as |sh|}}
+                <div class="ph-shield-hp{{#if sh.broken}} ph-broken{{/if}}">
+                    <input type="text" value="{{sh.hp}}" placeholder="0" data-ph-shield-hp {{#unless sh.editable}}disabled{{/unless}}>
+                    <span class="ph-sidebar-label">{{@root.labels.shieldHp}}</span>
+                </div>
+                <div class="ph-shield-max-status">
+                    <div class="ph-max">
+                        <span class="ph-sidebar-label">{{@root.labels.shieldHpMax}}</span>
+                        <span class="ph-max-value">{{sh.max}}</span>
+                    </div>
+                    <div class="ph-status">
+                        {{#if sh.destroyed}}
+                        <span class="ph-sidebar-label">{{@root.labels.destroyed}}</span>
+                        <i class="fa-regular fa-circle-xmark"></i>
+                        {{else}}
+                        <span class="ph-sidebar-label">{{@root.labels.broken}}</span>
+                        <i class="fa-regular {{#if sh.broken}}fa-circle-xmark{{else}}fa-circle{{/if}}"></i>
+                        {{/if}}
+                    </div>
+                </div>
+                <ul class="ph-shield-stats">
+                    <li data-tooltip="{{@root.labels.shieldAcBonus}}">
+                        <svg class="ph-shield-label" viewBox="0 0 11.9 14"><path d="M5.9 13.5c-.9-.4-1.9-1-2.7-1.6-.7-.5-1.3-1.1-1.9-1.7C.8 9.6.5 8.9.5 8.1v-6L6 .5l5.4 1.6v6c0 .7-.3 1.5-.8 2.1-.6.7-1.2 1.3-1.9 1.7-.9.6-1.8 1.2-2.8 1.6z"/><text x="6" y="8.5" font-family="Verdana" text-anchor="middle" font-size="5">{{@root.labels.acShort}}</text></svg>
+                        <span class="ph-stat-value">{{sh.ac}}</span>
+                    </li>
+                    <li data-tooltip="{{@root.labels.hardnessHint}}">
+                        <svg class="ph-shield-label" viewBox="0 0 11.9 14"><path d="M5.9 13.5c-.9-.4-1.9-1-2.7-1.6-.7-.5-1.3-1.1-1.9-1.7C.8 9.6.5 8.9.5 8.1v-6L6 .5l5.4 1.6v6c0 .7-.3 1.5-.8 2.1-.6.7-1.2 1.3-1.9 1.7-.9.6-1.8 1.2-2.8 1.6z"/><text x="6" y="8.5" font-family="Verdana" text-anchor="middle" font-size="5">{{@root.labels.hardness}}</text></svg>
+                        <span class="ph-stat-value">{{sh.hardness}}</span>
+                    </li>
+                    <li data-tooltip="{{@root.labels.btHint}}">
+                        <svg class="ph-shield-label" viewBox="0 0 11.9 14"><path d="M5.9 13.5c-.9-.4-1.9-1-2.7-1.6-.7-.5-1.3-1.1-1.9-1.7C.8 9.6.5 8.9.5 8.1v-6L6 .5l5.4 1.6v6c0 .7-.3 1.5-.8 2.1-.6.7-1.2 1.3-1.9 1.7-.9.6-1.8 1.2-2.8 1.6z"/><text x="6" y="8.5" font-family="Verdana" text-anchor="middle" font-size="5">{{@root.labels.btShort}}</text></svg>
+                        <span class="ph-stat-value">{{sh.brokenThreshold}}</span>
+                    </li>
+                </ul>
+                {{/with}}
+                <button type="button" class="ph-modifiers-btn" data-tooltip-html="{{col.defense.acModifiersHtml}}" data-tooltip-direction="DOWN">{{@root.labels.modifiers}}</button>
+            </div>
+
+            <div class="ph-sections">
+                <div class="ph-divider">
+                    <span class="ph-flourish"></span>
+                    <span class="ph-line"></span>
+                    <span class="ph-divider-title">{{@root.i18n 'attacks'}}</span>
+                    <span class="ph-line"></span>
+                    <span class="ph-flourish ph-mirror"></span>
+                </div>
+
+                <ul class="ph-actions ph-attacks">
+                    {{#each col.attacks as |atk|}}
+                    <li class="ph-strike{{#if atk.ready}} ph-ready{{/if}}" data-ph-strike="{{atk.index}}" data-item-id="{{atk.itemId}}">
+                        <a class="ph-icon ph-strike-icon" data-ph-strike-image data-tooltip="{{@root.labels.strike}}">
+                            <img src="{{atk.img}}" alt="" width="32" height="32">
+                            <i class="fa-solid fa-dice-d20"></i>
+                        </a>
+                        <div class="ph-strike-body">
+                            <a class="ph-action-name" data-ph-sheet>{{atk.name}}</a>
+
+                            {{#if atk.main}}{{> phAttackDamage atk.main}}{{else if atk.handsOccupied}}
+                            <span class="ph-hands">{{@root.labels.handsOccupied}}</span>
+                            {{/if}}
+
+                            {{#each atk.altUsages as |usage|}}
+                            <div class="ph-alt-usage" data-alt-index="{{usage.altIndex}}">
+                                {{#if usage.icon}}<img class="ph-alt-icon" src="{{usage.icon}}" width="14" height="14" data-tooltip="{{usage.iconLabel}}" alt="">{{else}}<i class="ph-alt-icon fa-regular fa-bullseye-arrow" data-tooltip="{{usage.iconLabel}}"></i>{{/if}}
+                                {{> phAttackDamage usage}}
+                            </div>
+                            {{/each}}
+
+                            {{#if atk.ammo}}
+                            <select class="ph-ammo" data-ph-ammo>
+                                <option value="">{{@root.labels.noAmmo}}</option>
+                                {{#each atk.ammo.options as |opt|}}
+                                <option value="{{opt.id}}" {{#if opt.selected}}selected{{/if}}>{{opt.label}}</option>
+                                {{/each}}
+                            </select>
+                            {{/if}}
+                            {{#if atk.needsReload}}
+                            <span class="ph-hands">{{@root.i18n 'reloadOnSheet'}}</span>
+                            {{/if}}
+
+                            {{#if atk.aux.length}}
+                            <div class="ph-aux">
+                                {{#each atk.aux as |aux|}}
+                                <button type="button" class="ph-aux-btn" data-ph-aux="{{aux.index}}">
+                                    <span>{{aux.label}}</span>
+                                    {{#if aux.glyph}}{{#if aux.glyphIcon}}<img class="ph-glyph" src="{{aux.glyphIcon}}" alt="{{aux.glyph}}">{{else}}<span class="action-glyph">{{aux.glyph}}</span>{{/if}}{{/if}}
+                                    {{#if aux.options}}
+                                    <select class="ph-aux-select">
+                                        {{#each aux.options as |option|}}
+                                        <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}{{#if option.selected}} ✔️{{/if}}</option>
+                                        {{/each}}
+                                    </select>
+                                    {{/if}}
+                                </button>
+                                {{/each}}
+                            </div>
+                            {{/if}}
+                        </div>
+                    </li>
+                    {{else}}
+                    <li class="ph-none">{{@root.i18n 'noAttacks'}}</li>
+                    {{/each}}
+                </ul>
+
+                {{#each col.sections as |section|}}
+                <div class="ph-divider">
+                    <span class="ph-flourish"></span>
+                    <span class="ph-line"></span>
+                    <span class="ph-divider-title">{{section.title}}</span>
+                    <span class="ph-line"></span>
+                    <span class="ph-flourish ph-mirror"></span>
+                </div>
+    
+                <ul class="ph-actions" data-ph-section="{{section.type}}">
+                    {{#each section.items as |action|}}
+                    <li class="ph-action{{#if action.used}} ph-used{{/if}}" data-ph-item="{{action.id}}" data-used="{{#if action.used}}true{{else}}false{{/if}}">
+                        <a class="ph-icon" data-ph-chat data-tooltip="{{@root.i18n 'toChat'}}">
+                            <img src="{{action.img}}" alt="" width="32" height="32">
+                            <i class="fa-solid fa-message"></i>
+                        </a>
+                        <a class="ph-action-name" data-ph-sheet>{{action.name}}</a>
+                        {{#if action.frequency}}
+                        <span class="ph-frequency">
+                            <input type="number" min="0" max="{{action.frequency.max}}" step="1" value="{{action.frequency.value}}" data-ph-frequency {{#unless col.canWrite}}disabled{{/unless}}>
+                            <span>{{action.frequency.label}}</span>
+                        </span>
+                        {{/if}}
+                        {{#if col.canWrite}}
+                        {{#unless action.frequency}}
+                        <a class="ph-toggle" data-ph-toggle data-tooltip="{{#if action.used}}{{@root.i18n 'markUnused'}}{{else}}{{@root.i18n 'markUsed'}}{{/if}}"><i class="fa-solid fa-fw fa-{{#if action.used}}plus{{else}}minus{{/if}}-square"></i></a>
+                        {{/unless}}
+                        <button type="button" class="ph-use" data-ph-use>{{@root.i18n 'use'}}</button>
+                        {{/if}}
+                    </li>
+                    {{else}}
+                    <li class="ph-none">{{section.emptyText}}</li>
+                    {{/each}}
+                </ul>
+                {{/each}}
+            </div>
+        </div>
+        {{/if}}
+        {{/each}}
+    </div>
+</section>

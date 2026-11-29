@@ -4,11 +4,10 @@
     {
       "id": "treat-wounds-battle-medicine",
       "kind": "macro",
-      "name": "Treat Wounds and Battle Medicine",
-      "worldMacroId": "Dmwlp47393HlG6Ci",
-      "pack": "xdy-pf2e-workbench.asymonous-benefactor-macros",
-      "entryName": "Treat Wounds and Battle Medicine",
-      "uuid": "Compendium.xdy-pf2e-workbench.asymonous-benefactor-macros.Macro.uI6B58l6g0ZnlUY6",
+      "name": "[Vibed] Treat Wounds and Battle Medicine",
+      "pack": "pf2e-vibemodulerp.treat-wounds-macro",
+      "entryName": "[Vibed] Treat Wounds and Battle Medicine",
+      "uuid": "Compendium.pf2e-vibemodulerp.treat-wounds-macro.Macro.VibeTreatWnds001",
       "img": "systems/pf2e/icons/conditions/wounded.webp"
     },
     {
