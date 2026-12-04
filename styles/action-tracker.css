@@ -48,12 +48,16 @@
   list-style: none;
   margin: 0;
   padding: 0;
+  --at-row: 1.75rem;
   flex: 1;
   min-height: 0;
+  max-height: calc(5 * var(--at-row));
   overflow-y: auto;
 }
 
 .at-entry {
+  box-sizing: border-box;
+  height: var(--at-row);
   display: flex;
   align-items: center;
   gap: 0.4rem;

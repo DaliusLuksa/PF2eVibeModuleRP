@@ -253,8 +253,12 @@ export class TraitPropagationTool {
 
 	static _isValidEffectTrait(trait) {
 		// Effect traits that are not valid choices cause DataModelValidationFailure
-		// Observed invalid: bard, cantrip, composition, concentrate, area-effect, occult, etc.
-		// Keep only traits that are valid for an Item of type effect.
+		// (pf2e drops them with an "element-validation failure" warning).
+		// The real list is CONFIG.PF2E.effectTraits - the same filter pf2e uses
+		// itself (`e in CONFIG.PF2E.effectTraits`); the blocklist below is only a
+		// fallback for when CONFIG isn't ready.
+		const effectTraits = globalThis.CONFIG?.PF2E?.effectTraits;
+		if (effectTraits && typeof effectTraits === "object") return trait in effectTraits;
 		const invalid = new Set(["bard", "cantrip", "composition", "concentrate", "area-effect", "occult", "arcane", "divine", "primal", "focus", "rank", "magical"]);
 		if (invalid.has(trait)) return false;
 		// Also try to check against the DataModel's allowed choices if available

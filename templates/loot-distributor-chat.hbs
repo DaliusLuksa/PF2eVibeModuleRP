@@ -1,0 +1,35 @@
+<div class="pf2e chat-card loot-distributor">
+    <header class="card-header flexrow">
+        <img src="systems/pf2e/icons/equipment/treasure/currency/gold-pieces.webp" />
+        <h3>{{#if distribute}}{{localize "pf2e-vibemodulerp.lootDistributor.chat.titleCoins"}}{{else}}{{localize "pf2e-vibemodulerp.lootDistributor.chat.title"}}{{/if}}</h3>
+    </header>
+    <div class="card-content">
+        {{#if sell}}
+        <p><strong>{{localize "pf2e-vibemodulerp.lootDistributor.chat.soldBy" name=seller}}</strong></p>
+        <ul>
+            {{#each lines}}
+            <li>{{quantity}}× {{name}} — {{price}}</li>
+            {{/each}}
+        </ul>
+        <p><strong>{{localize "pf2e-vibemodulerp.lootDistributor.chat.total"}}</strong> {{total}}</p>
+        {{/if}}
+        {{#if distribute}}
+        <p><strong>{{localize "pf2e-vibemodulerp.lootDistributor.chat.distributedBy" name=seller}}</strong> {{total}}</p>
+        {{/if}}
+        {{#if split}}
+        <hr />
+        <p><strong>{{localize "pf2e-vibemodulerp.lootDistributor.chat.split" count=count}}</strong></p>
+        <p>{{localize "pf2e-vibemodulerp.lootDistributor.chat.share"}} {{share}}</p>
+        {{#if remainder}}
+        <p>{{localize "pf2e-vibemodulerp.lootDistributor.chat.remainder" coins=remainder name=seller}}</p>
+        {{/if}}
+        {{/if}}
+        <hr />
+        <p><strong>{{localize "pf2e-vibemodulerp.lootDistributor.chat.received"}}</strong></p>
+        <ul>
+            {{#each payouts}}
+            <li>{{name}}: {{coins}}{{#if kept}} <em>({{localize "pf2e-vibemodulerp.lootDistributor.chat.kept"}})</em>{{/if}}{{#if failed}} — <em>{{localize "pf2e-vibemodulerp.lootDistributor.chat.notPaid"}}</em>{{/if}}</li>
+            {{/each}}
+        </ul>
+    </div>
+</div>

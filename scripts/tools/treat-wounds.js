@@ -261,10 +261,21 @@ export class TreatWoundsTool {
 		if (assuranceSkill) {
 			parts.push(group(`Use Assurance? <small>This will beat DC ${totalAssurance}</small>`, `<input type="checkbox" name="assurance">`));
 		}
+		// Default DC = the highest tier the healer's rank in the used skill allows
+		// (untrained via Clever Improviser / Natural Medicine / Spell Stitcher counts
+		// as trained, same as the roll). Fallback: Trained DC 15.
+		const skillKeys = { med: "medicine", cra: "crafting", arc: "arcana", nat: "nature" };
+		const bestTier = (key) => {
+			const rank = Number(healer.skills?.[skillKeys[key] ?? "medicine"]?.rank) || 0;
+			return Math.min(4, Math.max(1, rank));
+		};
+		// With a skill dropdown, its first option is the preselected one.
+		const firstSkill = feats.chirurgeon ? "cra" : feats.naturalMedicine ? "nat" : feats.spellStitcher ? "arc" : "med";
+		const defaultTier = bestTier(firstSkill);
 		const dcOptions = [1, 2, 3, 4]
 			.map((tier) => {
 				const bonus = TIER_HEAL_BONUS[tier] + (medic && tier > 1 ? (tier - 1) * 5 : 0);
-				return `<option value="${tier}" ${tier === 1 ? "selected" : ""}>${TIER_LABELS[tier]} DC ${this._dcFor(tier)}${bonus ? `, +${bonus} Healing` : ""}</option>`;
+				return `<option value="${tier}" ${tier === defaultTier ? "selected" : ""}>${TIER_LABELS[tier]} DC ${this._dcFor(tier)}${bonus ? `, +${bonus} Healing` : ""}</option>`;
 			})
 			.join("");
 		parts.push(group("Medicine DC:", `<select name="tier">${dcOptions}</select>`, "You can't attempt a heal above your proficiency. Attempting to do so downgrades the DC and healing to the highest you're capable of."));
@@ -322,6 +333,12 @@ export class TreatWoundsTool {
 				const root = dialog.element;
 				root.querySelector("select[name='action']")?.addEventListener("change", () => toggleTwOnly(root));
 				toggleTwOnly(root);
+				// Switching the Treat Wounds skill re-picks the best DC for that skill.
+				const skillSelect = root.querySelector("select[name='skill']");
+				const tierSelect = root.querySelector("select[name='tier']");
+				skillSelect?.addEventListener("change", () => {
+					if (tierSelect) tierSelect.value = String(bestTier(skillSelect.value));
+				});
 			},
 			rejectClose: false
 		});

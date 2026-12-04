@@ -1,0 +1,72 @@
+<section class="vibe-rk-review-body">
+    {{#if missing}}
+    <p class="rk-hint">{{localize "pf2e-vibemodulerp.recallKnowledge.notify.pageGone"}}</p>
+    {{else}}
+    <header class="rk-head">
+        <img src="{{request.creatureImg}}" width="48" height="48" alt="" />
+        <div class="rk-head-names">
+            <span class="rk-head-name">{{request.characterName}} → {{request.creatureName}}</span>
+            <span class="rk-head-sub">{{rollLine}}</span>
+        </div>
+    </header>
+
+    <div class="rk-best">
+        {{#if bestSkill}}
+        <div class="rk-best-row">
+            <span class="rk-best-label">{{localize "pf2e-vibemodulerp.recallKnowledge.review.bestSkill"}}</span>
+            <span>{{bestSkill.label}} <strong>{{bestSkill.total}}</strong>{{#if bestSkill.dc}} vs DC {{bestSkill.dc}}{{/if}}</span>
+            <span class="rk-degree {{bestSkill.degree.cls}}">{{bestSkill.degree.text}}</span>
+        </div>
+        {{/if}}
+        {{#if bestLore}}
+        <div class="rk-best-row">
+            <span class="rk-best-label">{{localize "pf2e-vibemodulerp.recallKnowledge.review.bestLore"}}</span>
+            <span>{{bestLore.label}} <strong>{{bestLore.total}}</strong>{{#if bestLore.dc}} vs DC {{bestLore.dc}}{{/if}}</span>
+            <span class="rk-degree {{bestLore.degree.cls}}">{{bestLore.degree.text}}</span>
+        </div>
+        {{/if}}
+        <p class="rk-hint">{{localize "pf2e-vibemodulerp.recallKnowledge.review.seeCard"}}</p>
+    </div>
+
+    <div class="rk-question {{#if custom}}rk-custom{{/if}}">
+        <i class="fa-solid fa-circle-question"></i>
+        <span>{{localize "pf2e-vibemodulerp.recallKnowledge.review.asked"}} <strong>{{pickLabel}}</strong></span>
+        {{#if custom}}<span class="rk-hint">{{localize "pf2e-vibemodulerp.recallKnowledge.review.customHint"}}</span>{{/if}}
+        {{#if askedGone}}<span class="rk-hint">{{localize "pf2e-vibemodulerp.recallKnowledge.review.askedGone"}}</span>{{/if}}
+    </div>
+
+    {{#if groups.length}}
+    <div class="rk-cards">
+        {{#each groups}}
+        <section class="rk-card {{#if asked}}rk-asked{{/if}}" data-group="{{key}}">
+            <header class="rk-card-head">
+                <span class="rk-card-title">{{label}}</span>
+                {{#if asked}}<span class="rk-badge">{{localize "pf2e-vibemodulerp.recallKnowledge.review.askedBadge"}}</span>{{/if}}
+                <button type="button" class="rk-all {{#if allChecked}}rk-on{{/if}}" data-action="toggleGroup">{{localize "pf2e-vibemodulerp.recallKnowledge.review.all"}}</button>
+            </header>
+            <div class="rk-chips">
+                {{#each entries}}
+                {{#if revealed}}
+                <span class="rk-chip rk-known" data-tooltip="{{localize 'pf2e-vibemodulerp.recallKnowledge.review.known'}}">{{label}}</span>
+                {{else}}
+                <button type="button" class="rk-chip {{#if checked}}rk-on{{/if}} {{#if empty}}rk-empty{{/if}}" data-action="toggle" data-entry="{{id}}" aria-pressed="{{#if checked}}true{{else}}false{{/if}}">
+                    <i class="fa-solid fa-check rk-tick"></i>{{label}}{{#if fake}}<span class="rk-fake">{{localize "pf2e-vibemodulerp.recallKnowledge.review.fake"}}</span>{{/if}}
+                </button>
+                {{/if}}
+                {{/each}}
+            </div>
+        </section>
+        {{/each}}
+    </div>
+    {{else}}
+    <p class="rk-hint">{{localize "pf2e-vibemodulerp.recallKnowledge.review.nothingHidden"}}</p>
+    {{/if}}
+
+    <footer class="rk-footer">
+        <span class="rk-count">{{localize "pf2e-vibemodulerp.recallKnowledge.review.count" count=count}}</span>
+        <button type="button" data-action="later" {{#if busy}}disabled{{/if}}>{{localize "pf2e-vibemodulerp.recallKnowledge.review.later"}}</button>
+        <button type="button" data-action="deny" {{#if busy}}disabled{{/if}}><i class="fa-solid fa-xmark"></i> {{localize "pf2e-vibemodulerp.recallKnowledge.review.deny"}}</button>
+        <button type="button" class="rk-primary" data-action="approve" {{#unless canApprove}}disabled{{/unless}}><i class="fa-solid fa-eye"></i> <span class="rk-label">{{approveLabel}}</span></button>
+    </footer>
+    {{/if}}
+</section>

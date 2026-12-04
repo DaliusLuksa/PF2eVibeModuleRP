@@ -1,0 +1,33 @@
+<section class="vibe-recall-knowledge-body">
+    {{#if missing}}
+    <p class="rk-hint">{{localize "pf2e-vibemodulerp.recallKnowledge.notify.notInBestiary"}}</p>
+    {{else}}
+    <header class="rk-head">
+        <img src="{{creature.img}}" width="48" height="48" alt="" />
+        <div class="rk-head-names">
+            <span class="rk-head-name">{{creature.name}}</span>
+            <span class="rk-head-sub">{{byLine}}</span>
+        </div>
+    </header>
+
+    <div class="rk-row">
+        <label for="vibe-rk-pick">{{localize "pf2e-vibemodulerp.recallKnowledge.window.askAbout"}}</label>
+        <select id="vibe-rk-pick" name="pick" {{#if busy}}disabled{{/if}}>
+            <option value="" {{#if noPick}}selected{{/if}} disabled>{{localize "pf2e-vibemodulerp.recallKnowledge.window.choose"}}</option>
+            {{#each options}}
+            <option value="{{key}}" {{#if selected}}selected{{/if}} {{#if known}}disabled{{/if}}>{{label}}{{#if known}} ({{localize "pf2e-vibemodulerp.recallKnowledge.window.known"}}){{/if}}</option>
+            {{/each}}
+            <option value="custom" {{#if customSelected}}selected{{/if}}>{{localize "pf2e-vibemodulerp.recallKnowledge.custom"}}</option>
+        </select>
+    </div>
+
+    <p class="rk-hint">{{hint}}</p>
+
+    <footer class="rk-buttons">
+        <button type="button" data-action="ask" {{#unless canAsk}}disabled{{/unless}}>
+            <i class="fa-solid fa-brain"></i> {{#if busy}}{{localize "pf2e-vibemodulerp.recallKnowledge.window.sending"}}{{else}}{{askLabel}}{{/if}}
+        </button>
+        <button type="button" data-action="cancel" {{#if busy}}disabled{{/if}}>{{localize "pf2e-vibemodulerp.recallKnowledge.window.cancel"}}</button>
+    </footer>
+    {{/if}}
+</section>

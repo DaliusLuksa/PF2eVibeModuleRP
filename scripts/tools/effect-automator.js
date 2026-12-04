@@ -7,6 +7,28 @@ const SOCKET_EVENT = `module.${Manager.id}`;
 const SOCKET_APPLY_REQUEST = "effectAutomatorApplyRequest";
 const SOCKET_APPLY_RESULT = "effectAutomatorApplyResult";
 const GM_RESPONSE_TIMEOUT_MS = 20000;
+/** Fired by SustainReminderTool on the GM's client when a caster Sustains a spell. */
+const SUSTAIN_HOOK = `${Manager.id}.sustainSpell`;
+/** Head start for pf2e's own expired-effect removal before our fallback cleanup. */
+const EXPIRE_DELAY_MS = 1500;
+
+/** Trigger keys in display order with their label keys. */
+const TRIGGERS = {
+	turnStart: "effectAutomator.triggerTurnStart",
+	turnEnd: "effectAutomator.triggerTurnEnd",
+	damage: "effectAutomator.triggerDamage",
+	onApplied: "effectAutomator.triggerOnApplied",
+	areaPlaced: "effectAutomator.triggerAreaPlaced",
+	sustained: "effectAutomator.triggerSustained"
+};
+
+/** pf2e degree-of-success ChoiceSet values, keyed by save outcome. */
+const DEGREE_VALUES = {
+	criticalSuccess: "critical-success",
+	success: "success",
+	failure: "failure",
+	criticalFailure: "critical-failure"
+};
 
 /** Outcome keys in display order with their label keys. */
 const OUTCOME_LABELS = {
@@ -64,6 +86,11 @@ export class EffectAutomatorTool {
 			Hooks.on("pf2e.endTurn", this._onEndTurn.bind(this));
 			Hooks.on("createChatMessage", this._onChatMessage.bind(this));
 			Hooks.on("createItem", this._onCreateItem.bind(this));
+			Hooks.on(SUSTAIN_HOOK, (data) => {
+				this._onSustain(data).catch((error) =>
+					console.warn(`${Manager.id} | effect-automator sustain trigger failed`, error)
+				);
+			});
 		}
 		console.debug(`${Manager.id} | hooks installed`);
 	}
@@ -107,9 +134,19 @@ export class EffectAutomatorTool {
 		rule.roll.type ??= "reflex";
 		rule.roll.dc ??= 20;
 		rule.roll.useCasterDC ??= false;
+		// A rule may listen to several triggers (`triggers`); the old single
+		// `trigger` field is still read and kept in sync (= first trigger).
+		const raw = Array.isArray(rule.triggers) && rule.triggers.length ? rule.triggers : [rule.trigger ?? "turnStart"];
+		rule.triggers = [...new Set(raw.filter((t) => t in TRIGGERS))];
+		if ( !rule.triggers.length ) rule.triggers = ["turnStart"];
+		rule.trigger = rule.triggers[0];
 		// On Applied always removes the marker
-		if ( rule.trigger === "onApplied" ) rule.removeOnTrigger = true;
+		if ( rule.triggers.includes("onApplied") ) rule.removeOnTrigger = true;
 		rule.removeOnTrigger ??= false;
+		// Remove this rule's earlier results (same caster) before applying new ones.
+		rule.replacePrevious ??= false;
+		// Remove this rule's results at the start of the caster's next turn.
+		rule.expireAtCasterTurn ??= false;
 		rule.outcomes ??= { criticalSuccess: [], success: [], failure: [], criticalFailure: [] };
 		for ( const key of Object.keys(OUTCOME_LABELS) ) rule.outcomes[key] ??= [];
 	}
@@ -140,6 +177,10 @@ export class EffectAutomatorTool {
 	/*  Rule helpers                                */
 	/* -------------------------------------------- */
 
+	static _hasTrigger(rule, trigger) {
+		return Array.isArray(rule?.triggers) ? rule.triggers.includes(trigger) : rule?.trigger === trigger;
+	}
+
 	static _rule(id) {
 		return this._rules.find((r) => r.id === id) ?? null;
 	}
@@ -163,7 +204,109 @@ export class EffectAutomatorTool {
 	/* -------------------------------------------- */
 
 	static async _onStartTurn(combatant, encounter, userId) {
+		// Collect NOW (only results that existed when the turn started), delete
+		// LATER: pf2e's own expired-effect removal (EffectTracker.refresh on the
+		// same encounter update) goes first, otherwise both delete the same item
+		// and core logs "Item ... does not exist" for the loser. Results created
+		// meanwhile (a quick Sustain) are never in the list.
+		const stale = this._collectCasterResults(combatant, encounter);
+		if ( stale.length ) {
+			setTimeout(async () => {
+				for ( const { actor, ids } of stale ) await this._safeDelete(actor, ids);
+			}, EXPIRE_DELAY_MS);
+		}
 		await this._onTurnTrigger(combatant?.actor ?? null, "turnStart");
+	}
+
+	/**
+	 * Fallback cleanup for 1-round results: at the start of a caster's turn,
+	 * delete every result of an `expireAtCasterTurn` rule that this caster
+	 * caused - whether the system already marked it expired or not (pf2e's
+	 * own expiry sometimes leaves "Expired" copies behind). Conditions the
+	 * effect granted go with it (GrantItem cascade).
+	 */
+	static _collectCasterResults(combatant, encounter) {
+		const out = [];
+		const casterUuid = combatant?.actor?.uuid ?? null;
+		if ( !casterUuid ) return out;
+		const ruleIds = new Set(this._rules.filter((r) => r.expireAtCasterTurn).map((r) => r.id));
+		if ( !ruleIds.size ) return out;
+		const scene = encounter?.scene ?? canvas.scene ?? null;
+		const seen = new Set();
+		for ( const token of scene?.tokens ?? [] ) {
+			const actor = token.actor;
+			if ( !actor || seen.has(actor.uuid) ) continue;
+			seen.add(actor.uuid);
+			const ids = actor.items.filter((item) =>
+				ruleIds.has(item.getFlag?.(Manager.id, "automatorRule"))
+				&& item.system?.context?.origin?.actor === casterUuid
+			).map((item) => item.id);
+			if ( ids.length ) out.push({ actor, ids });
+		}
+		return out;
+	}
+
+	/**
+	 * Delete items one by one, skipping ones that are already gone. pf2e's own
+	 * "remove expired effects" runs at the same turn start and can delete the
+	 * same effect a moment earlier - the server then rejects our request with
+	 * "Item ... does not exist", which is harmless and not worth a warning.
+	 */
+	static async _safeDelete(actor, ids) {
+		for ( const id of ids ) {
+			if ( !actor.items.has(id) ) continue;
+			try {
+				await actor.deleteEmbeddedDocuments("Item", [id]);
+			} catch (error) {
+				if ( /does not exist/i.test(String(error?.message ?? error)) ) continue;
+				console.warn(`${Manager.id} | could not remove ${id} from ${actor.name}`, error);
+			}
+		}
+	}
+
+	/**
+	 * "Sustained" trigger: the first Sustain of a spell each turn re-rolls for
+	 * every creature carrying the rule's marker from one of that spell's
+	 * sustained areas (or for a sustained effect that is itself the marker).
+	 */
+	static async _onSustain(data) {
+		if ( !data?.firstThisTurn ) return;
+		if ( !this._rules.length ) return;
+		for ( const rule of this._rules ) {
+			if ( !this._hasTrigger(rule, "sustained") ) continue;
+			const targets = new Map();
+			for ( const region of data.regions ?? [] ) {
+				const prefix = `${region.uuid}.`;
+				for ( const token of region.parent?.tokens ?? [] ) {
+					const actor = token.actor;
+					if ( !actor || targets.has(actor.uuid) ) continue;
+					const marker = actor.items.find((item) =>
+						this._matchesSource(item, rule.effectUuid)
+						&& String(item.getFlag?.(Manager.id, "areaOrigin") ?? "").startsWith(prefix)
+					);
+					if ( marker ) targets.set(actor.uuid, { actor, marker });
+				}
+			}
+			for ( const effect of data.effects ?? [] ) {
+				const actor = effect?.parent;
+				if ( !actor || targets.has(actor.uuid) ) continue;
+				if ( this._matchesSource(effect, rule.effectUuid) ) targets.set(actor.uuid, { actor, marker: effect });
+			}
+			for ( const { actor, marker } of targets.values() ) {
+				console.debug(`${Manager.id} | effect-automator: "sustained" fired for ${actor.name}`);
+				await this._rollFor(actor, rule, marker);
+			}
+		}
+	}
+
+	/**
+	 * Exactly one GM reacts to an item creation: the creating user when they
+	 * are a GM, otherwise the active GM.
+	 */
+	static _isResponsible(userId) {
+		const user = game.users.get(userId);
+		if ( user?.isGM ) return userId === game.user.id;
+		return !!game.user.isActiveGM;
 	}
 
 	static async _onEndTurn(combatant, encounter, userId) {
@@ -185,10 +328,13 @@ export class EffectAutomatorTool {
 		// Only react to real actor-embedded effect copies
 		const actor = item.parent;
 		if ( !this._rules.length ) return;
+		if ( !this._isResponsible(userId) ) return;
+		const placed = !!item.getFlag?.(Manager.id, "areaPlaced");
 		for ( const rule of this._rules ) {
-			if ( rule.trigger !== "onApplied" ) continue;
+			const fires = this._hasTrigger(rule, "onApplied") || (placed && this._hasTrigger(rule, "areaPlaced"));
+			if ( !fires ) continue;
 			if ( !this._matchesSource(item, rule.effectUuid) ) continue;
-			console.debug(`${Manager.id} | effect-automator: "onApplied" fired for ${actor.name} (${item.name})`);
+			console.debug(`${Manager.id} | effect-automator: "${placed ? "areaPlaced" : "onApplied"}" fired for ${actor.name} (${item.name})`);
 			await this._rollFor(actor, rule, item);
 			// one rule per source effect; avoid double firing if duplicate UUIDs
 		}
@@ -199,9 +345,9 @@ export class EffectAutomatorTool {
 		if ( !actor ) return;
 		if ( !this._rules.length ) return;
 		for ( const rule of this._rules ) {
-			if ( rule.trigger !== trigger ) continue;
+			if ( !this._hasTrigger(rule, trigger) ) continue;
 			if ( !this._hasSourceEffect(actor, rule.effectUuid) ) continue;
-			console.debug(`${Manager.id} | effect-automator: "${rule.trigger}" fired for ${actor.name}`);
+			console.debug(`${Manager.id} | effect-automator: "${trigger}" fired for ${actor.name}`);
 			await this._rollFor(actor, rule);
 		}
 	}
@@ -420,17 +566,26 @@ export class EffectAutomatorTool {
 		// Resolve origin from the triggering marker (for sustain reminder + caster tracking)
 		let originActorUuid = null;
 		let originItemUuid = null;
+		let castRank = null;
+		let choices = null;
 		try {
 			const marker = triggerItem ?? actor.items.find((item) => this._matchesSource(item, rule.effectUuid)) ?? null;
 			if ( marker ) {
 				originActorUuid = marker.system?.context?.origin?.actor ?? null;
 				originItemUuid = marker.system?.context?.origin?.item ?? marker.flags?.pf2e?.origin ?? null;
+				const rank = Number(marker.getFlag?.(Manager.id, "castRank") ?? marker.system?.context?.origin?.castRank);
+				if ( Number.isInteger(rank) && rank > 0 ) castRank = rank;
+				choices = marker.getFlag?.(Manager.id, "areaChoices") ?? null;
 				// Fallback: region's pf2e origin item uuid already stored as originItemUuid
 				if ( !originActorUuid && marker.getFlag?.(Manager.id, "areaOrigin") ) {
 					// Try to infer from marker's own areaSource? no
 				}
 			}
 		} catch {}
+		// A new result replaces this rule's previous one from the same caster
+		// (e.g. Circle of Weakness re-rolled on Sustain), even when the new
+		// outcome applies nothing (critical success).
+		if ( rule.replacePrevious ) await this._removePreviousResults(actor, rule, originActorUuid);
 		if ( !effects.length ) {
 			// Still remove marker even if no outcome effects (onApplied with just removal)
 			if ( rule.removeOnTrigger ) {
@@ -440,10 +595,10 @@ export class EffectAutomatorTool {
 			return;
 		}
 		for ( const uuid of effects ) {
-			if ( this._hasEffectCopy(actor, uuid) ) continue;
+			if ( !rule.replacePrevious && this._hasEffectCopy(actor, uuid) ) continue;
 			const item = await foundry.utils.fromUuid(uuid).catch(() => null);
 			if ( !item ) continue;
-			await this._applyToActor(actor, item, rule.id, { originActorUuid, originItemUuid });
+			await this._applyToActor(actor, item, rule.id, { originActorUuid, originItemUuid, castRank, outcome, choices });
 		}
 		if ( rule.removeOnTrigger ) {
 			const marker = triggerItem ?? actor.items.find((item) => this._matchesSource(item, rule.effectUuid));
@@ -454,6 +609,54 @@ export class EffectAutomatorTool {
 	/* -------------------------------------------- */
 	/*  Effect apply / remove (GM routed)           */
 	/* -------------------------------------------- */
+
+	/** Delete this rule's earlier results on the actor (only the same caster's). */
+	static async _removePreviousResults(actor, rule, originActorUuid) {
+		const old = actor.items.filter((item) =>
+			item.getFlag?.(Manager.id, "automatorRule") === rule.id
+			&& (!originActorUuid || item.system?.context?.origin?.actor === originActorUuid)
+		);
+		if ( !old.length ) return;
+		if ( actor.testUserPermission(game.user, "OWNER") ) {
+			await this._safeDelete(actor, old.map((item) => item.id));
+		} else {
+			for ( const item of old ) await this._removeFromActor(actor, item);
+		}
+	}
+
+	/**
+	 * Pre-fill the effect's ChoiceSet rules so the system never prompts: a
+	 * ChoiceSet whose `flag` matches a choice picked for the area (e.g.
+	 * `energyType`) takes that value; a degree-of-success ChoiceSet takes the
+	 * save outcome. pf2e skips its prompt when the rule source already holds a
+	 * valid `selection` (ChoiceSetRuleElement#preCreate).
+	 */
+	static _preselectChoices(source, outcome, choices) {
+		const degree = DEGREE_VALUES[outcome] ?? null;
+		const tail = (label) => String(label ?? "").split(".").pop().replace(/[^a-z]/gi, "").toLowerCase();
+		for ( const rule of source.system?.rules ?? [] ) {
+			if ( rule?.key !== "ChoiceSet" ) continue;
+			if ( rule.selection !== undefined && rule.selection !== null ) continue;
+			const list = Array.isArray(rule.choices) ? rule.choices : null;
+			const flag = typeof rule.flag === "string" && rule.flag ? rule.flag : null;
+			if ( flag && choices && choices[flag] != null ) {
+				const value = choices[flag];
+				if ( !list || list.some((c) => String(c?.value) === String(value)) ) {
+					rule.selection = value;
+					continue;
+				}
+			}
+			if ( !list || !degree ) continue;
+			const degreeValues = Object.values(DEGREE_VALUES);
+			const isDegreeSet = list.length > 0 && list.every((c) =>
+				degreeValues.includes(String(c?.value)) || /degree/i.test(String(c?.label ?? ""))
+			);
+			if ( !isDegreeSet ) continue;
+			const hit = list.find((c) => String(c?.value) === degree)
+				?? list.find((c) => tail(c?.label) === outcome.toLowerCase());
+			if ( hit ) rule.selection = hit.value;
+		}
+	}
 
 	static async _applyToActor(actor, effectItem, ruleId, origin = {}) {
 		const source = foundry.utils.mergeObject(effectItem.toObject(), {
@@ -472,6 +675,17 @@ export class EffectAutomatorTool {
 			if ( originActorUuid ) source.system.context.origin.actor = originActorUuid;
 			if ( originItemUuid ) source.system.context.origin.item = originItemUuid;
 		}
+		// Heightening: the effect's level is the cast rank (formulas like
+		// ceil(@item.level/2) scale with it), recorded on the origin too.
+		const castRank = Number(origin?.castRank);
+		if ( effectItem.type === "effect" && Number.isInteger(castRank) && castRank > 0 ) {
+			source.system ??= {};
+			source.system.level = { ...(source.system.level ?? {}), value: castRank };
+			source.system.context ??= {};
+			source.system.context.origin ??= {};
+			source.system.context.origin.castRank = castRank;
+		}
+		this._preselectChoices(source, origin?.outcome ?? null, origin?.choices ?? null);
 		if ( actor.testUserPermission(game.user, "OWNER") ) {
 			await actor.createEmbeddedDocuments("Item", [source]);
 		} else {
@@ -614,7 +828,9 @@ export class EffectAutomatorTool {
 			id: rule.id,
 			effectName: this._displayName(rule.effectUuid),
 			effectUuid: rule.effectUuid,
-			trigger: rule.trigger,
+			trigger: (rule.triggers ?? [rule.trigger]).map((t) => Manager.localize(TRIGGERS[t] ?? t)).join(", "),
+			replacePrevious: !!rule.replacePrevious,
+			expireAtCasterTurn: !!rule.expireAtCasterTurn,
 			rollSummary: rule.roll?.useCasterDC
 				? `${rule.roll?.type ?? "reflex"} (${Manager.localize("effectAutomator.casterDCShort")})`
 				: `${rule.roll?.type ?? "reflex"} (DC ${Number(rule.roll?.dc) || 0})`,
@@ -682,18 +898,18 @@ class EffectAutomatorWindow extends rememberWindowPosition(
 	_prepareContext(options) {
 		const base = EffectAutomatorTool._context();
 		const draft = this._prepareDraft(this._draft);
-		const isOnApplied = draft?.trigger === "onApplied";
+		const active = draft?.triggers ?? (draft?.trigger ? [draft.trigger] : []);
+		const isOnApplied = active.includes("onApplied");
 		return {
 			...base,
 			draft,
 			editing: !!this._draft?.id,
 			isOnApplied,
-			triggers: [
-				{ value: "turnStart", label: Manager.localize("effectAutomator.triggerTurnStart") },
-				{ value: "turnEnd", label: Manager.localize("effectAutomator.triggerTurnEnd") },
-				{ value: "damage", label: Manager.localize("effectAutomator.triggerDamage") },
-				{ value: "onApplied", label: Manager.localize("effectAutomator.triggerOnApplied") }
-			],
+			triggers: Object.entries(TRIGGERS).map(([value, key]) => ({
+				value,
+				label: Manager.localize(key),
+				checked: active.includes(value)
+			})),
 			outcomeRows: [
 				{ outcomes: this._outcomeRow(["criticalSuccess", "success"], draft) },
 				{ outcomes: this._outcomeRow(["failure", "criticalFailure"], draft) }
@@ -737,8 +953,11 @@ class EffectAutomatorWindow extends rememberWindowPosition(
 			id: foundry.utils.randomID(),
 			effectUuid: "",
 			trigger: "turnStart",
+			triggers: ["turnStart"],
 			roll: { type: "reflex", dc: 20, useCasterDC: false },
 			removeOnTrigger: false,
+			replacePrevious: false,
+			expireAtCasterTurn: false,
 			outcomes: { criticalSuccess: [], success: [], failure: [], criticalFailure: [] }
 		};
 	}
@@ -758,11 +977,20 @@ class EffectAutomatorWindow extends rememberWindowPosition(
 		const form = element.querySelector(".ea-form");
 		if ( !form || !this._draft ) return;
 
-		form.querySelector("select[name='trigger']")?.addEventListener("change", (event) => {
-			this._draft.trigger = event.currentTarget.value;
-			if ( this._draft.trigger === "onApplied" ) this._draft.removeOnTrigger = true;
+		form.querySelectorAll("input[name='trigger']").forEach((box) => box.addEventListener("change", () => {
+			const checked = [...form.querySelectorAll("input[name='trigger']:checked")].map((el) => el.value);
+			// At least one trigger: re-check the last one instead of leaving none.
+			this._draft.triggers = checked.length ? checked : (this._draft.triggers ?? [this._draft.trigger ?? "turnStart"]);
+			this._draft.trigger = this._draft.triggers[0];
+			if ( this._draft.triggers.includes("onApplied") ) this._draft.removeOnTrigger = true;
 			this._draft.roll ??= { type: "reflex", dc: 20, useCasterDC: false };
 			this.render();
+		}));
+		form.querySelector("input[name='replacePrevious']")?.addEventListener("change", (event) => {
+			this._draft.replacePrevious = !!event.currentTarget.checked;
+		});
+		form.querySelector("input[name='expireAtCasterTurn']")?.addEventListener("change", (event) => {
+			this._draft.expireAtCasterTurn = !!event.currentTarget.checked;
 		});
 		form.querySelector("select[name='rollType']")?.addEventListener("change", (event) => {
 			this._draft.roll ??= { type: "reflex", dc: 20, useCasterDC: false };
@@ -780,7 +1008,7 @@ class EffectAutomatorWindow extends rememberWindowPosition(
 			this.render();
 		});
 		form.querySelector("input[name='removeOnTrigger']")?.addEventListener("change", (event) => {
-			if ( this._draft.trigger === "onApplied" ) {
+			if ( (this._draft.triggers ?? [this._draft.trigger]).includes("onApplied") ) {
 				this._draft.removeOnTrigger = true;
 				this.render();
 				return;
@@ -803,7 +1031,7 @@ class EffectAutomatorWindow extends rememberWindowPosition(
 		}
 		const rule = foundry.utils.deepClone(this._draft);
 		rule.effectUuid = this._draft.effectUuid;
-		if ( rule.trigger === "onApplied" ) rule.removeOnTrigger = true;
+		EffectAutomatorTool._normalizeRule(rule);
 		await EffectAutomatorTool._upsertRule(rule);
 		this._draft = null;
 		this.render({ force: true });

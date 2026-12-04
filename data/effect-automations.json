@@ -44,6 +44,35 @@
           "Compendium.pf2e-vibemodulerp.calm-effects.Item.QalmAbsol0000000"
         ]
       }
+    },
+    {
+      "id": "CircWeaknessRul1",
+      "effectUuid": "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CircWeakInArea01",
+      "trigger": "areaPlaced",
+      "triggers": [
+        "areaPlaced",
+        "sustained"
+      ],
+      "roll": {
+        "type": "fortitude",
+        "dc": 20,
+        "useCasterDC": true
+      },
+      "removeOnTrigger": false,
+      "replacePrevious": true,
+      "expireAtCasterTurn": true,
+      "outcomes": {
+        "criticalSuccess": [],
+        "success": [
+          "Compendium.pf2e.spell-effects.Item.ENbYS44wnQ0wERuC"
+        ],
+        "failure": [
+          "Compendium.pf2e.spell-effects.Item.ENbYS44wnQ0wERuC"
+        ],
+        "criticalFailure": [
+          "Compendium.pf2e.spell-effects.Item.ENbYS44wnQ0wERuC"
+        ]
+      }
     }
   ]
 }

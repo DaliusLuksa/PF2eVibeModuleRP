@@ -15,7 +15,7 @@ const CONFIG_PATH = `${MODULE_ROOT}/data/quick-actions.json`;
  *
  * v1 entries:
  * - "[Vibed] Treat Wounds and Battle Medicine" (kind: macro) — the module's
- *   own port (TreatWoundsTool) from the `treat-wounds-macro` pack, resolved
+ *   own port (TreatWoundsTool) from the `vibe-macros` pack, resolved
  *   by pack+name, then the recorded compendium UUID. Click executes it.
  * - "Demoralize" (kind: action) — the system's Demoralize action. Click
  *   runs exactly what the action's "Intimidation" inline link runs:
@@ -67,10 +67,46 @@ export class QuickActionsTool {
 				id: "treat-wounds-battle-medicine",
 				kind: "macro",
 				name: "[Vibed] Treat Wounds and Battle Medicine",
-				pack: "pf2e-vibemodulerp.treat-wounds-macro",
+				pack: "pf2e-vibemodulerp.vibe-macros",
 				entryName: "[Vibed] Treat Wounds and Battle Medicine",
-				uuid: "Compendium.pf2e-vibemodulerp.treat-wounds-macro.Macro.VibeTreatWnds001",
+				uuid: "Compendium.pf2e-vibemodulerp.vibe-macros.Macro.VibeTreatWnds001",
 				img: "systems/pf2e/icons/conditions/wounded.webp"
+			},
+			{
+				id: "earn-income",
+				kind: "macro",
+				name: "[Vibed] Earn Income",
+				pack: "pf2e-vibemodulerp.vibe-macros",
+				entryName: "[Vibed] Earn Income",
+				uuid: "Compendium.pf2e-vibemodulerp.vibe-macros.Macro.VibeEarnIncome01",
+				img: "systems/pf2e/icons/equipment/treasure/currency/gold-pieces.webp"
+			},
+			{
+				id: "loot-distributor",
+				kind: "macro",
+				name: "[Vibed] Loot Distributor",
+				pack: "pf2e-vibemodulerp.vibe-macros",
+				entryName: "[Vibed] Loot Distributor",
+				uuid: "Compendium.pf2e-vibemodulerp.vibe-macros.Macro.VibeLootDistr001",
+				img: "icons/containers/bags/coinpouch-gold-red.webp"
+			},
+			{
+				id: "identify-item",
+				kind: "macro",
+				name: "[Vibed] Identify Item",
+				pack: "pf2e-vibemodulerp.vibe-macros",
+				entryName: "[Vibed] Identify Item",
+				uuid: "Compendium.pf2e-vibemodulerp.vibe-macros.Macro.VibeIdentify0001",
+				img: "icons/tools/scribal/magnifying-glass.webp"
+			},
+			{
+				id: "recall-knowledge",
+				kind: "macro",
+				name: "[Vibed] Recall Knowledge",
+				pack: "pf2e-vibemodulerp.vibe-macros",
+				entryName: "[Vibed] Recall Knowledge",
+				uuid: "Compendium.pf2e-vibemodulerp.vibe-macros.Macro.VibeRecallKnow01",
+				img: "icons/sundries/books/book-embossed-bound-brown.webp"
 			},
 			{
 				id: "demoralize",

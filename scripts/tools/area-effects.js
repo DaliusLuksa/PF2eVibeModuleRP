@@ -239,10 +239,154 @@ export class AreaEffectsTool {
 				terrain,
 				terrainStride,
 				terrainFly,
+				affects: ["allies", "enemies"].includes(entry.affects) ? entry.affects : "all",
+				includeSelf: "includeSelf" in entry ? !!entry.includeSelf : true,
+				includeNeutral: "includeNeutral" in entry ? !!entry.includeNeutral : true,
+				choices: this._normalizeChoices(entry.choices),
 				window: (entry.window === "instant" || entry.tab === "instant") ? "instant" : "persistent"
 			};
 		}
 		return null;
+	}
+
+	/**
+	 * Normalize a config entry's `choices`: `{ key: [values] }` or
+	 * `{ key: { label, options: [values] } }` -> `{ key: { label, options: [{value, label}] } }`.
+	 * Each choice is asked in a popup when the area is placed, saved on the
+	 * region and copied onto every marker it applies (`areaChoices` flag), so
+	 * Effect Automator can fill matching ChoiceSets of its outcome effects.
+	 */
+	static _normalizeChoices(raw) {
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+		const out = {};
+		for (const [key, value] of Object.entries(raw)) {
+			const list = Array.isArray(value) ? value : Array.isArray(value?.options) ? value.options : [];
+			const options = list.map((option) => {
+				const v = typeof option === "object" ? String(option?.value ?? "") : String(option ?? "");
+				const given = typeof option === "object" ? option?.label : null;
+				return { value: v, label: given ? game.i18n.localize(given) : this._choiceLabel(v) };
+			}).filter((option) => option.value);
+			if (!options.length) continue;
+			const label = typeof value?.label === "string" ? game.i18n.localize(value.label) : key;
+			out[key] = { label, options };
+		}
+		return Object.keys(out).length ? out : null;
+	}
+
+	/** Readable label for a choice value: a pf2e damage type when it is one. */
+	static _choiceLabel(value) {
+		const key = CONFIG.PF2E?.damageTypes?.[value];
+		if (key) return game.i18n.localize(key);
+		return value.charAt(0).toUpperCase() + value.slice(1);
+	}
+
+	/**
+	 * Ask every configured choice in one popup. Resolves `{key: value}`, or
+	 * null when the popup is cancelled. Re-asks while a choice is left empty.
+	 */
+	static async promptChoices(choices, title = "") {
+		const entries = Object.entries(choices ?? {});
+		if (!entries.length) return {};
+		const escape = foundry.utils.escapeHTML ?? ((s) => String(s));
+		const rows = entries.map(([key, choice]) => `
+			<div class="form-group">
+				<label>${escape(choice.label)}</label>
+				<select name="${escape(key)}">
+					<option value="">-</option>
+					${choice.options.map((o) => `<option value="${escape(o.value)}">${escape(o.label)}</option>`).join("")}
+				</select>
+			</div>`).join("");
+		for (;;) {
+			const result = await foundry.applications.api.DialogV2.wait({
+				window: { title: title || Manager.localize("areaEffects.choicesTitle") },
+				content: `<p>${Manager.localize("areaEffects.choicesPrompt")}</p>${rows}`,
+				modal: true,
+				rejectClose: false,
+				buttons: [{
+					action: "ok",
+					label: Manager.localize("areaEffects.choicesConfirm"),
+					icon: "fa-solid fa-check",
+					default: true,
+					callback: (event, button) => {
+						const form = button.form;
+						const picked = {};
+						for (const [key] of entries) picked[key] = form?.elements?.[key]?.value ?? "";
+						return picked;
+					}
+				}, {
+					action: "cancel",
+					label: Manager.localize("areaEffects.cancel"),
+					// DialogV2 resolves `callback() ?? action` — false marks a cancel.
+					callback: () => false
+				}]
+			});
+			if (!result || typeof result !== "object") return null;
+			if (entries.every(([key]) => result[key])) return result;
+			ui.notifications.warn(Manager.localize("areaEffects.choicesMissing"));
+		}
+	}
+
+	/**
+	 * Does `token` match an area's "Affects" setting? Allies/enemies are
+	 * judged from the CASTER's side (the region's caster actor), else from the
+	 * placer (GM -> opposition, player -> party). The caster counts only when
+	 * Include Self is on; alliance-less actors only with Include Neutral.
+	 */
+	static _passesAffects(token, sys, region) {
+		const actor = token?.actor;
+		if (!actor) return false;
+		const affects = ["allies", "enemies"].includes(sys?.affects) ? sys.affects : "all";
+		const includeSelf = sys?.includeSelf ?? true;
+		const includeNeutral = sys?.includeNeutral ?? true;
+		const casterUuid = region?.getFlag?.(Manager.id, "casterActorUuid")
+			?? region?.flags?.pf2e?.origin?.actorUuid
+			?? region?.flags?.pf2e?.origin?.actor
+			?? null;
+		let caster = null;
+		try {
+			caster = casterUuid ? foundry.utils.fromUuidSync(casterUuid) : null;
+		} catch {
+			caster = null;
+		}
+		if (caster && actor.uuid === caster.uuid) return !!includeSelf;
+		const alliance = actor.alliance ?? null;
+		if (alliance === null) return !!includeNeutral;
+		if (affects === "all") return true;
+		const authorIsGM = game.users.get(region?.getFlag?.(Manager.id, "author"))?.isGM ?? false;
+		const mine = caster?.alliance ?? (authorIsGM ? "opposition" : "party");
+		return affects === "allies" ? alliance === mine : alliance !== mine;
+	}
+
+	/** Ids of the scene tokens geometrically inside a just-created region. */
+	static _initialTokenIds(region) {
+		const ids = [];
+		for (const token of region?.parent?.tokens ?? []) {
+			try {
+				if (token.testInsideRegion(region)) ids.push(token.id);
+			} catch {}
+		}
+		return ids;
+	}
+
+	/** Tokens already marked as "entered at placement", per behavior uuid. */
+	static _initialConsumed = new Map();
+
+	/**
+	 * Was this enter one of the tokens that stood in the area when it was
+	 * placed? True only for the first enter of such a token within a minute of
+	 * placement, so leaving and walking back in later never counts again.
+	 */
+	static _consumeInitial(behavior, tokenId) {
+		const sys = behavior?.system;
+		const ids = Array.from(sys?.initialTokens ?? []);
+		if (!ids.includes(tokenId)) return false;
+		if (!sys?.placedAt || Date.now() - Number(sys.placedAt) > 60000) return false;
+		const key = behavior.uuid;
+		const seen = this._initialConsumed.get(key) ?? new Set();
+		if (seen.has(tokenId)) return false;
+		seen.add(tokenId);
+		this._initialConsumed.set(key, seen);
+		return true;
 	}
 
 	/**
@@ -262,6 +406,9 @@ export class AreaEffectsTool {
 		}
 		// Carry the spell's name into the persistent form's Name field.
 		this._window._draft.name = pf2eFlags?.origin?.name ?? "";
+		// Choices (e.g. Circle of Weakness' damage type) are asked on Place.
+		this._window._draft.choices = preset?.choices ?? null;
+		this._window._instantDraft.choices = preset?.window === "instant" ? (preset?.choices ?? null) : null;
 		if (preset) {
 			const p = this._window._draft;
 			p.effects = Array.from(preset.effects ?? []);
@@ -271,6 +418,9 @@ export class AreaEffectsTool {
 			p.terrain = preset.terrain ?? "";
 			p.terrainStride = preset.terrainStride ?? true;
 			p.terrainFly = preset.terrainFly ?? false;
+			p.affects = preset.affects ?? "all";
+			p.includeSelf = preset.includeSelf ?? true;
+			p.includeNeutral = preset.includeNeutral ?? true;
 			// Both off => reset to None per spec.
 			if (p.terrain && !p.terrainStride && !p.terrainFly) p.terrain = "";
 			if (preset.window === "instant") {
@@ -452,7 +602,8 @@ export class AreaEffectsTool {
 				author: game.user.id,
 				private: !!config.isPrivate,
 				gmOnly,
-				...(casterActorUuid ? { casterActorUuid } : {})
+				...(casterActorUuid ? { casterActorUuid } : {}),
+				...(config.choiceValues && Object.keys(config.choiceValues).length ? { choices: config.choiceValues } : {})
 			}
 		};
 		// If this area came from a spell's "Place template" button, carry the
@@ -479,6 +630,7 @@ export class AreaEffectsTool {
 			// GM: create directly (placeRegion awaits the user's click).
 			const region = await canvas.regions.placeRegion(data);
 			if (!region) return { cancelled: true }; // right-click / dismiss — silent
+			this._stampPlacement(region, system);
 			await region.createEmbeddedDocuments("RegionBehavior", this._behaviorDocs(system, difficulties));
 			return region;
 		}
@@ -544,7 +696,13 @@ export class AreaEffectsTool {
 			displayMeasurements: true,
 			visibility: CONST.REGION_VISIBILITY.ALWAYS,
 			flags: {
-				[Manager.id]: { areaEffects: true, author: game.user.id, instant: true, ...(casterActorUuid ? { casterActorUuid } : {}) },
+				[Manager.id]: {
+					areaEffects: true,
+					author: game.user.id,
+					instant: true,
+					...(casterActorUuid ? { casterActorUuid } : {}),
+					...(config.choiceValues && Object.keys(config.choiceValues).length ? { choices: config.choiceValues } : {})
+				},
 				...(config.pf2eFlags ? { pf2e: config.pf2eFlags } : {})
 			}
 		};
@@ -625,7 +783,7 @@ export class AreaEffectsTool {
 		}
 		for (const item of items) {
 			for (const token of tokens) {
-				await this._applyEffect(region.uuid, item, token, region);
+				await this._applyEffect(region.uuid, item, token, region, { placed: true });
 			}
 		}
 		return tokens.map((token) => token.id);
@@ -667,7 +825,12 @@ export class AreaEffectsTool {
 			combatId: combat?.id ?? null,
 			lastRound: null,
 			roundsLeft: duration > 0 ? duration : null,
-			casterCombatantId: null
+			casterCombatantId: null,
+			affects: ["allies", "enemies"].includes(config.affects) ? config.affects : "all",
+			includeSelf: config.includeSelf ?? true,
+			includeNeutral: config.includeNeutral ?? true,
+			initialTokens: [],
+			placedAt: null
 		};
 		if ( duration > 0 ) {
 			if ( durationMode === "caster" ) {
@@ -755,6 +918,16 @@ export class AreaEffectsTool {
 				this._renderWindow();
 			}
 		}
+	}
+
+	/**
+	 * GM-side, right before the behavior is created: remember which tokens
+	 * stood in the area at placement (Effect Automator's "Area placed"
+	 * trigger) and when, on the GM's own clock.
+	 */
+	static _stampPlacement(region, system) {
+		system.initialTokens = this._initialTokenIds(region);
+		system.placedAt = Date.now();
 	}
 
 	/** Remove an area once its duration has been exhausted. */
@@ -893,7 +1066,7 @@ export class AreaEffectsTool {
 	 * traced back and removed. Used on `tokenEnter`. Skips actors that already
 	 * carry the unexpired effect from this same area.
 	 */
-	static async _applyEffect(originUuid, effectItem, token, _region = null) {
+	static async _applyEffect(originUuid, effectItem, token, _region = null, opts = {}) {
 		const actor = token.actor;
 		if (!actor?.isOfType?.("creature", "hazard", "vehicle")) return;
 		// Downed (0 HP) and dead actors never gain effects - a PC that drops
@@ -939,10 +1112,26 @@ export class AreaEffectsTool {
 			if ( !originActorUuid ) originActorUuid = region?.getFlag?.(Manager.id, "casterActorUuid") ?? null;
 			if ( !originActorUuid && pf2eOrigin?.actorUuid ) originActorUuid = pf2eOrigin.actorUuid;
 		} catch {}
+		// Choices picked when the area was placed travel on the marker, and
+		// "placed" tells Effect Automator the token stood in the area at placement.
+		let areaChoices = null;
+		try {
+			const picked = _region?.getFlag?.(Manager.id, "choices") ?? null;
+			if (picked && typeof picked === "object" && Object.keys(picked).length) areaChoices = foundry.utils.deepClone(picked);
+		} catch {}
 		const source = foundry.utils.mergeObject(effectItem.toObject(), {
 			_id: null,
 			flags: {
-				[Manager.id]: { ...(effectItem.flags?.[Manager.id] ?? {}), areaOrigin: originUuid, areaSource: effectUuid }
+				[Manager.id]: {
+					...(effectItem.flags?.[Manager.id] ?? {}),
+					areaOrigin: originUuid,
+					areaSource: effectUuid,
+					...(opts.placed ? { areaPlaced: true } : {}),
+					// pf2e's effect schema drops unknown keys from system.context.origin
+					// (castRank never survives there), so the rank rides in our flag.
+					...(originCastRank != null ? { castRank: originCastRank } : {}),
+					...(areaChoices ? { areaChoices } : {})
+				}
 			}
 		}, { overwrite: false });
 		if ( originActorUuid || originItemUuid || originCastRank != null ) {
@@ -1167,6 +1356,7 @@ export class AreaEffectsTool {
 				try {
 					if (!token.testInsideRegion(region)) continue;
 				} catch { continue; }
+				if (!this._passesAffects(token, behavior.system, region)) continue;
 				for (const effectUuid of effectUuids) {
 					const effect = await foundry.utils.fromUuid(effectUuid).catch(() => null);
 					if (!effect) continue;
@@ -1233,6 +1423,7 @@ export class AreaEffectsTool {
 						const n = Math.max(1, Number(data.walkDifficulty) || 1);
 						if (n > 1) difficulties = { walk: n };
 					}
+					this._stampPlacement(region, system);
 					await region.createEmbeddedDocuments("RegionBehavior", this._behaviorDocs(system, difficulties));
 				}
 				success = true;
@@ -1517,7 +1708,14 @@ class VibeAreaEffectRegionBehaviorType extends foundry.data.regionBehaviors.Regi
 			combatId: new foundry.data.fields.StringField({ required: false, nullable: true, initial: null }),
 			lastRound: new foundry.data.fields.NumberField({ required: false, integer: true, nullable: true, initial: null }),
 			roundsLeft: new foundry.data.fields.NumberField({ required: false, integer: true, min: 0, nullable: true, initial: null }),
-			casterCombatantId: new foundry.data.fields.StringField({ required: false, nullable: true, initial: null })
+			casterCombatantId: new foundry.data.fields.StringField({ required: false, nullable: true, initial: null }),
+			// Who the area affects, judged from the caster's side (see _passesAffects).
+			affects: new foundry.data.fields.StringField({ required: false, blank: false, nullable: false, choices: ["all", "allies", "enemies"], initial: "all" }),
+			includeSelf: new foundry.data.fields.BooleanField({ required: false, initial: true }),
+			includeNeutral: new foundry.data.fields.BooleanField({ required: false, initial: true }),
+			// Tokens inside at placement + GM timestamp (Effect Automator "Area placed").
+			initialTokens: new foundry.data.fields.ArrayField(new foundry.data.fields.StringField({ blank: false }), { required: false, initial: [] }),
+			placedAt: new foundry.data.fields.NumberField({ required: false, nullable: true, initial: null })
 		};
 	}
 
@@ -1537,11 +1735,14 @@ class VibeAreaEffectRegionBehaviorType extends foundry.data.regionBehaviors.Regi
 		if (AreaEffectsTool._isDowned(actor)) return;
 		const origin = this.behavior.uuid;
 		const region = this.behavior?.region ?? this.region ?? this.behavior?.parent ?? null;
+		// Consumed even when filtered out, so a later re-enter never counts as placement.
+		const placed = AreaEffectsTool._consumeInitial(this.behavior, token.id);
+		if (!AreaEffectsTool._passesAffects(token, this, region)) return;
 		const effectUuids = Array.from(this.effects ?? []);
 		for (const effectUuid of effectUuids) {
 			const effect = await foundry.utils.fromUuid(effectUuid).catch(() => null);
 			if (!effect) continue;
-			await AreaEffectsTool._applyEffect(origin, effect, token, region);
+			await AreaEffectsTool._applyEffect(origin, effect, token, region, { placed });
 		}
 	}
 
@@ -1609,8 +1810,8 @@ class AreaEffectsWindow extends rememberWindowPosition(
 	/** Increments per Place click so superseded placements can be ignored. */
 	_placeSeq = 0;
 
-	static PERSISTENT_DEFAULTS = { kind: "burst", size: 20, mode: "inside", name: "", effects: [], duration: 0, durationMode: "caster", private: false, gmOnly: false, terrain: "", terrainStride: true, terrainFly: false };
-	static INSTANT_DEFAULTS = { kind: "burst", size: 20, effects: [], targetFilter: "all", includeSelf: true, includeNeutral: true, closeAfterPlacing: true };
+	static PERSISTENT_DEFAULTS = { kind: "burst", size: 20, mode: "inside", name: "", effects: [], duration: 0, durationMode: "caster", private: false, gmOnly: false, terrain: "", terrainStride: true, terrainFly: false, affects: "all", includeSelf: true, includeNeutral: true, choices: null };
+	static INSTANT_DEFAULTS = { kind: "burst", size: 20, effects: [], targetFilter: "all", includeSelf: true, includeNeutral: true, closeAfterPlacing: true, choices: null };
 
 	_newPersistentDraft() {
 		return foundry.utils.deepClone(AreaEffectsWindow.PERSISTENT_DEFAULTS);
@@ -1661,6 +1862,9 @@ class AreaEffectsWindow extends rememberWindowPosition(
 				terrain: this._draft.terrain,
 				terrainStride: !!this._draft.terrainStride,
 				terrainFly: !!this._draft.terrainFly,
+				affects: this._draft.affects ?? "all",
+				includeSelf: this._draft.includeSelf ?? true,
+				includeNeutral: this._draft.includeNeutral ?? true,
 				effects: this._draft.effects.map((uuid) => ({ uuid, name: AreaEffectsTool._displayName(uuid) }))
 			},
 			instantDraft: {
@@ -1740,6 +1944,15 @@ class AreaEffectsWindow extends rememberWindowPosition(
 				this.render();
 			}
 		});
+		form.querySelector("select[name='affects']")?.addEventListener("change", (event) => {
+			this._draft.affects = event.currentTarget.value ?? "all";
+		});
+		form.querySelector("input[name='affectsSelf']")?.addEventListener("change", (event) => {
+			this._draft.includeSelf = !!event.currentTarget.checked;
+		});
+		form.querySelector("input[name='affectsNeutral']")?.addEventListener("change", (event) => {
+			this._draft.includeNeutral = !!event.currentTarget.checked;
+		});
 		form.querySelector("input[name='private']")?.addEventListener("change", (event) => {
 			this._draft.private = !!event.currentTarget.checked;
 			this.render();
@@ -1803,7 +2016,17 @@ class AreaEffectsWindow extends rememberWindowPosition(
 
 	async _place(seq = null) {
 		const size = Math.max(5, Number(this._draft.size) || 5);
+		let choiceValues = null;
+		if (this._draft.choices) {
+			choiceValues = await AreaEffectsTool.promptChoices(this._draft.choices, this._draft.name);
+			if (!choiceValues) return { cancelled: true }; // popup cancelled — silent
+			if (seq !== null && seq !== this._placeSeq) return null;
+		}
 		const result = await AreaEffectsTool.place({
+			affects: this._draft.affects ?? "all",
+			includeSelf: this._draft.includeSelf ?? true,
+			includeNeutral: this._draft.includeNeutral ?? true,
+			choiceValues,
 			kind: this._draft.kind,
 			size,
 			mode: this._draft.mode,
@@ -1840,7 +2063,10 @@ class AreaEffectsWindow extends rememberWindowPosition(
 			durationMode: this._draft.durationMode,
 			terrain: this._draft.terrain ?? "",
 			terrainStride: !!this._draft.terrainStride,
-			terrainFly: !!this._draft.terrainFly
+			terrainFly: !!this._draft.terrainFly,
+			affects: this._draft.affects ?? "all",
+			includeSelf: this._draft.includeSelf ?? true,
+			includeNeutral: this._draft.includeNeutral ?? true
 		};
 		this._draft = this._newPersistentDraft();
 		Object.assign(this._draft, keep);
@@ -1878,7 +2104,14 @@ class AreaEffectsWindow extends rememberWindowPosition(
 
 	async _placeInstantDraft(seq = null) {
 		const size = Math.max(5, Number(this._instantDraft.size) || 5);
+		let choiceValues = null;
+		if (this._instantDraft.choices) {
+			choiceValues = await AreaEffectsTool.promptChoices(this._instantDraft.choices);
+			if (!choiceValues) return { cancelled: true }; // popup cancelled — silent
+			if (seq !== null && seq !== this._placeSeq) return null;
+		}
 		const result = await AreaEffectsTool.placeInstant({
+			choiceValues,
 			kind: this._instantDraft.kind,
 			size,
 			effects: this._instantDraft.effects,

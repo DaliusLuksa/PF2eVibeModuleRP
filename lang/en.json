@@ -30,9 +30,13 @@
       "badgeTooltip": "Has active sustained spells to maintain",
       "sustainButton": "Sustain: {spell}",
       "sustainEntry": "Sustain: {spell}",
-      "warnNoTracker": "The Action Tracker is not tracking a turn right now, so Sustain was not logged.",
-      "warnNotTurn": "Sustain can only be logged on the caster's turn - {caster} is not the active combatant.",
-      "warnNoGm": "No GM is connected, so Sustain could not be logged."
+      "area": "(area)",
+      "areaWord": "its area",
+      "ended": "{caster} did not Sustain - ended:",
+      "endedOn": "(on {list})",
+      "warnNotTurn": "Sustain can only be used on the caster's turn - {caster} is not the active combatant.",
+      "warnNoGm": "No GM is connected, so Sustain could not be recorded.",
+      "warnFailed": "Sustain for {spell} could not be recorded (no GM answer). Try again."
     },
     "actionTracker": {
       "title": "Action Tracker",
@@ -67,6 +71,12 @@
       "targetEnemies": "Enemies",
       "includeSelf": "Include Self",
       "includeNeutral": "Include Neutral",
+      "affectsLabel": "Affects",
+      "affectsHint": "Which creatures inside the area get the effects. Allies and enemies are judged from the caster's side; the caster only with Include Self, creatures without a side only with Include Neutral.",
+      "choicesTitle": "Choose",
+      "choicesPrompt": "Choose before placing the area:",
+      "choicesConfirm": "Continue",
+      "choicesMissing": "Pick an option for every choice.",
       "placeInstant": "Place Instant AoE",
       "instantHint": "Places a one-shot area: every matching token inside is auto-targeted and receives all listed effects immediately, then the area is removed.",
       "closeAfterPlacing": "Close window after placing area",
@@ -188,6 +198,12 @@
       "triggerTurnEnd": "Turn end",
       "triggerDamage": "On damage",
       "triggerOnApplied": "On applied",
+      "triggerAreaPlaced": "Area placed",
+      "triggerSustained": "Sustained (first each turn)",
+      "replacePrevious": "Replace previous result",
+      "replacePreviousHint": "Before applying a new result, remove this rule's earlier results (from the same caster) from the creature.",
+      "expireAtCasterTurn": "Remove results at caster's next turn",
+      "expireAtCasterTurnHint": "At the start of the caster's turn, remove every result this rule applied for that caster, even if the system left it as Expired.",
       "sourceEffect": "Source effect (the item the actor must have)",
       "noSource": "No source effect selected",
       "pick": "Pick an effect",
@@ -332,6 +348,299 @@
         "removed": "Light on {target} expired — moved beyond {range} ft from {caster}"
       }
     },
+    "earnIncome": {
+      "notify": {
+        "disabled": "[Vibed] Earn Income is disabled in the module settings.",
+        "noCharacter": "Select your character's token (or assign a character) first.",
+        "noSkill": "Choose a skill first.",
+        "rollFailed": "Earn Income roll failed - see the console.",
+        "addFailed": "Could not add the coins to {name}'s inventory - add them manually."
+      },
+      "result": {
+        "added": "Added {coins} to {name}'s inventory.",
+        "notAdded": "Coins were NOT added to {name}'s inventory - add them manually."
+      }
+    },
+    "exploitVulnBestiary": {
+      "revealButton": "Reveal info to Bestiary",
+      "disabled": {
+        "noModule": "PF2E Bestiary Tracking is not active.",
+        "notInBestiary": "This creature is not in the Bestiary (or its entry is hidden). Add it to the Bestiary first.",
+        "allKnown": "Everything shown here is already in the Bestiary.",
+        "nothingSelected": "Tick at least one entry to reveal."
+      },
+      "tooltip": {
+        "known": "Already revealed in the Bestiary.",
+        "notFound": "Not found in this creature's Bestiary entry."
+      },
+      "notify": {
+        "revealed": "Revealed {count} entries in the Bestiary.",
+        "noGm": "No GM is connected to save the Bestiary reveal.",
+        "failed": "Revealing the info in the Bestiary failed."
+      },
+      "diverseLore": {
+        "button": "Diverse Lore",
+        "tooltip": "Use this Exploit Vulnerability result as a Recall Knowledge check (no new roll). The GM decides what you learn.",
+        "disabled": {
+          "rkOff": "[Vibed] Recall Knowledge is disabled in the module settings.",
+          "noRoll": "The Exploit Vulnerability roll was not found in chat.",
+          "sent": "Diverse Lore was already used for this Exploit Vulnerability roll."
+        }
+      }
+    },
+    "recallKnowledge": {
+      "diverseLore": {
+        "title": {
+          "window": "Diverse Lore",
+          "review": "Diverse Lore Request"
+        },
+        "sent": "Diverse Lore request sent to the GM.",
+        "esotericLore": "Esoteric Lore",
+        "window": {
+          "by": "Diverse Lore - {name}",
+          "hint": "Uses your Exploit Vulnerability result - no new roll. Only the GM sees the result.",
+          "ask": "Diverse Lore"
+        },
+        "review": {
+          "rollLine": "Esoteric Lore total: {total} · attempt {attempt}"
+        },
+        "card": {
+          "heading": "Diverse Lore (from Exploit Vulnerability)",
+          "result": "{label} result: {total} (d20: {d20})",
+          "reroll": "Rerolled Exploit Vulnerability - not counted as a new attempt.",
+          "dcModifier": "Esoteric Lore DC modifier (Exploit Vulnerability setting): {mod}",
+          "attemptCol": "Attempt"
+        }
+      },
+      "title": {
+        "window": "[Vibed] Recall Knowledge",
+        "review": "Recall Knowledge Request",
+        "action": "Recall Knowledge"
+      },
+      "unknownCreature": "Unknown creature",
+      "none": "None",
+      "cantrip": "Cantrip",
+      "rank": "Rank {rank}",
+      "custom": "Custom",
+      "notify": {
+        "disabled": "[Vibed] Recall Knowledge is disabled in the module settings.",
+        "noBestiaryModule": "PF2E Bestiary Tracking must be active to use Recall Knowledge.",
+        "noCharacter": "Select your character's token (or assign a character) first.",
+        "oneTarget": "Target exactly one creature.",
+        "notCreature": "The target must be an NPC creature.",
+        "notInBestiary": "This creature isn't in the Bestiary yet - ask your GM.",
+        "noGm": "A GM must be online to answer a Recall Knowledge request.",
+        "noPick": "Choose what you want to ask about.",
+        "askFailed": "The Recall Knowledge request could not be sent - see the console.",
+        "sent": "Recall Knowledge request sent to the GM.",
+        "alreadyAnswered": "This Recall Knowledge request was already answered.",
+        "pageGone": "The creature's Bestiary entry no longer exists.",
+        "approveFailed": "Could not reveal the Bestiary entries - see the console.",
+        "cleared": "Recall Knowledge count cleared for {name} - this attempt is now attempt 1."
+      },
+      "window": {
+        "by": "Recalled by {name}",
+        "askAbout": "Ask about",
+        "choose": "Choose...",
+        "known": "known",
+        "secretHint": "The check is rolled secretly - only the GM sees the result.",
+        "ask": "Recall Knowledge",
+        "sending": "Sending...",
+        "cancel": "Cancel"
+      },
+      "review": {
+        "rollLine": "d20: {d20} · attempt {attempt}",
+        "bestSkill": "Best skill",
+        "bestLore": "Best Lore",
+        "seeCard": "Full tables are on the GM chat card.",
+        "asked": "Asked about:",
+        "askedBadge": "Asked",
+        "askedGone": "(already fully known)",
+        "customHint": "Asked out loud - reveal anything below or just press Done.",
+        "all": "All",
+        "known": "Already revealed",
+        "fake": "fake",
+        "nothingHidden": "Everything about this creature is already revealed.",
+        "count": "{count} selected",
+        "approve": "Reveal selected",
+        "done": "Done",
+        "deny": "Deny",
+        "later": "Decide later"
+      },
+      "card": {
+        "asked": "Asked about:",
+        "attempt": "Attempt {n} ({earlier} earlier)",
+        "skill": "Skill",
+        "noSkill": "No identification skill for this creature's traits.",
+        "loreDCs": "Lore Skill DCs",
+        "unspecific": "Unspecific",
+        "specific": "Specific",
+        "loreSkill": "Lore Skill",
+        "noLore": "No Lore skills.",
+        "prof": "Prof",
+        "mod": "Mod",
+        "result": "Result",
+        "outcome": "Outcome",
+        "potential": "Potential Modifiers",
+        "thisAttempt": "This attempt (attempt {n})",
+        "pending": "Waiting for the GM.",
+        "review": "Review request",
+        "approved": "Revealed:",
+        "answered": "Answered - nothing revealed.",
+        "denied": "Denied - nothing revealed.",
+        "cleared": "Count cleared - recalculated as attempt 1.",
+        "clear": "Clear count",
+        "clearHint": "Reset this character's attempt count for this creature to 1 and recalculate this card as attempt 1."
+      },
+      "chat": {
+        "speaker": "Recall Knowledge",
+        "neutral": "You don't recall anything useful about {name}.",
+        "revealed": "You recall about {name}: {list}."
+      },
+      "category": {
+        "name": "Name",
+        "level": "Level",
+        "rarity": "Rarity",
+        "trait": "A trait",
+        "ac": "AC",
+        "hp": "HP",
+        "perception": "Perception",
+        "fortitude": "Fortitude",
+        "reflex": "Reflex",
+        "will": "Will",
+        "skill": "A skill",
+        "attribute": "An attribute modifier",
+        "speed": "A speed",
+        "sense": "A sense",
+        "language": "A language",
+        "immunity": "An immunity",
+        "weakness": "A weakness",
+        "resistance": "A resistance",
+        "attack": "An attack",
+        "action": "An action",
+        "passive": "A passive ability",
+        "spell": "A spell",
+        "description": "Description"
+      },
+      "group": {
+        "name": "Name",
+        "level": "Level",
+        "rarity": "Rarity",
+        "trait": "Traits",
+        "ac": "AC",
+        "hp": "HP",
+        "perception": "Perception",
+        "fortitude": "Fortitude",
+        "reflex": "Reflex",
+        "will": "Will",
+        "skill": "Skills",
+        "attribute": "Attribute modifiers",
+        "speed": "Speeds",
+        "sense": "Senses",
+        "language": "Languages",
+        "immunity": "Immunities",
+        "weakness": "Weaknesses",
+        "resistance": "Resistances",
+        "attack": "Attacks",
+        "action": "Actions",
+        "passive": "Passive abilities",
+        "spell": "Spells",
+        "description": "Description"
+      }
+    },
+    "identifyItem": {
+      "title": "[Vibed] Identify Item",
+      "notify": {
+        "disabled": "[Vibed] Identify Item is disabled in the module settings.",
+        "gmOnly": "[Vibed] Identify Item can only be used by the GM.",
+        "notPhysical": "Only unidentified physical items can be identified.",
+        "inCompendium": "{name} is in a compendium - drag a copy from a character's inventory instead.",
+        "noActor": "{name} must be in a character's (or the party's) inventory.",
+        "alreadyIdentified": "{name} is already identified.",
+        "noParticipants": "Tick at least one party member.",
+        "noAction": "The system action \"{action}\" was not found.",
+        "identifyFailed": "Could not identify the item or post its card - see the console.",
+        "runFailed": "Identify Item failed - see the console."
+      },
+      "window": {
+        "dropHint": "Drag an unidentified item here, or pick one below.",
+        "pick": "Unidentified items carried by the party...",
+        "noCandidates": "The party carries no unidentified items",
+        "postItem": "Post the item to chat",
+        "clear": "Remove the item",
+        "participants": "Who tries (best chance first)",
+        "noParty": "No party members found.",
+        "untrained": "Untrained: this character is trying to identify the item with an untrained skill. Not advised - the attempt will most likely fail and may waste 10 minutes.",
+        "skipTime": "Skip time by 10 minutes for each identify attempt?",
+        "start": "Start Identifying",
+        "running": "Identifying...",
+        "cancel": "Cancel"
+      },
+      "chat": {
+        "speaker": "Identify Item",
+        "title": "Identify Item",
+        "succeeded": "Succeeded",
+        "failed": "Failed",
+        "error": "Could not roll",
+        "rolled": "rolled {total} (d20: {die}) vs DC {dc}",
+        "identifiedBy": "{name} identified the item!",
+        "nobody": "Nobody could identify the item.",
+        "time": "Time spent: {minutes} minutes."
+      }
+    },
+    "lootDistributor": {
+      "title": "[Vibed] Loot Distributor",
+      "notify": {
+        "disabled": "[Vibed] Loot Distributor is disabled in the module settings.",
+        "noCharacter": "Select your character's token (or assign a character) first.",
+        "notOwner": "You don't own {name}.",
+        "noRows": "Add at least one item to sell.",
+        "itemGone": "An item in the list is no longer in the inventory.",
+        "tooMany": "Not enough {name} (you have {have}).",
+        "noGm": "A GM must be online to pay coins to characters you don't own. Nothing was sold.",
+        "removeFailed": "Could not remove the sold items - nothing was paid. See the console.",
+        "payFailed": "Coins could not be added for: {names}. Add them manually.",
+        "sellFailed": "Selling failed - see the console.",
+        "distributeFailed": "Distributing failed - see the console.",
+        "noAmount": "Enter an amount to distribute.",
+        "notEnoughCoins": "{name} only has {have} - not enough to distribute {need}.",
+        "noRecipients": "Nobody else is selected to receive coins.",
+        "tooSmall": "The amount is too small to split between {count} characters.",
+        "purseFailed": "Could not update your coins - nothing was distributed. See the console."
+      },
+      "window": {
+        "sellMode": "Sell Loot",
+        "coinsMode": "Distribute Coins",
+        "item": "Item",
+        "quantity": "Qty",
+        "chooseItem": "Choose an item...",
+        "removeRow": "Remove",
+        "postItem": "Post to chat",
+        "addItem": "Add Item",
+        "noItems": "No sellable items in the inventory.",
+        "total": "Total:",
+        "split": "Automatically split total gold between every player",
+        "eachGets": "Each of {count} gets",
+        "remainderTo": "leftover to you:",
+        "sell": "Sell",
+        "purse": "Your coins:",
+        "amount": "Amount to distribute:",
+        "distribute": "Distribute Coins"
+      },
+      "chat": {
+        "title": "Loot Sold",
+        "titleCoins": "Coins Distributed",
+        "distributedBy": "{name} distributed:",
+        "kept": "kept",
+        "soldBy": "{name} sold:",
+        "total": "Total received:",
+        "split": "Split evenly between {count} characters",
+        "share": "Each share:",
+        "remainder": "Leftover {coins} goes to {name}.",
+        "received": "Coins received:",
+        "notPaid": "NOT added, add manually"
+      }
+    },
     "treatWounds": {
       "dialog": {
         "title": "[Vibed] Treat Wounds / Battle Medicine",
@@ -404,7 +713,12 @@
         "calendaria-combat-clock": "Calendaria changes",
         "guardian": "Guardian settings",
         "treat-wounds": "Treat Wounds settings",
-        "party-hub": "Party Hub settings"
+        "earn-income": "Earn Income settings",
+        "party-hub": "Party Hub settings",
+        "loot-distributor": "Loot Distributor settings",
+        "identify-item": "Identify Item settings",
+        "recall-knowledge": "Recall Knowledge settings",
+        "exploit-vuln-bestiary": "Exploit Vulnerability settings"
       },
       "frightened-decay": {
         "enabled": {
@@ -426,6 +740,12 @@
         "enabled": {
           "name": "Enable Shattering Gem Effect Link",
           "hint": "Adds a quick link to the module's 'Spell Effect: Shattering Gem' tracking effect to every copy of the Shattering Gem spell, right before its Heightened section. The GM's client patches spells already on actors; newly created copies are patched as they are made. Drag the effect from the link onto a creature to track which target the orbiting gem is protecting."
+        }
+      },
+      "laughing-fit": {
+        "enabled": {
+          "name": "Enable Laughing Fit Effect Link",
+          "hint": "Adds a quick link to the module's 'Spell Effect: Laughing Fit' to every copy of the Laughing Fit spell, at the end of its description. The GM's client patches spells already on actors; newly created copies are patched as they are made. Drag the effect onto the target and pick its save result: Failure and Critical Failure add Slowed 1 that stays locked to the effect (removing the effect removes it), Critical Failure also adds Prone. The effect is sustained, so it works with the Sustain reminder."
         }
       },
       "clear-turn-targets": {
@@ -508,6 +828,12 @@
           "hint": "Hampering Stance applies 'Stance: Hampering Stance' when used, and Lock Down gets an 'Effect: Lock Down' link. While the stance is active, a square 5-foot area attached to the guardian's token follows it and is difficult terrain for the guardian's enemies only. Lock Down can only be applied while its guardian is in Hampering Stance, and is removed automatically at the start of the guardian's next turn or when that guardian locks down another creature. Players dropping Lock Down on enemies they don't own are routed through a connected GM."
         }
       },
+      "dual-shields": {
+        "enabled": {
+          "name": "Dual shields: only the raised shield counts",
+          "hint": "For characters holding several shields, the system only sees a shield while it is raised: no shield data on the sheet while lowered, and the exact shield raised with its own Raise a Shield button provides the AC bonus, Hardness, HP and takes Shield Block damage. A held tower shield's Speed penalty still applies while lowered. NPCs are unchanged."
+        }
+      },
       "ranger-hunt-prey": {
         "enabled": {
           "name": "Enable Ranger Hunt Prey Markers",
@@ -534,6 +860,10 @@
         "removeFromDead": {
           "name": "Remove Sustained Effects from Dead Targets",
           "hint": "When a creature truly dies (Dead status), the GM immediately deletes every sustained spell effect on it, so spells stop lingering on corpses. Effects that somehow survive are still hidden from the chat reminder and the tracker badge."
+        },
+        "expireUnsustained": {
+          "name": "End Spells That Are Not Sustained",
+          "hint": "At the end of a player character's turn, every sustained spell effect and spell area they did not Sustain that turn (with the reminder's Sustain button) or cast that round ends, and a chat message says so. Spells cast before combat get one free turn. Requires the Chat Reminder, whose buttons are the only way to Sustain."
         },
         "extraSpells": {
           "name": "Extra Sustained Spell Names",
@@ -654,6 +984,16 @@
           "hint": "When the GM makes a hidden roll (GM Roll, Blind Roll, or Self Roll), skip Dice So Nice 3D dice entirely and show the chat result instantly. Public GM rolls and all player rolls still play their normal 3D animation. Requires Dice So Nice."
         }
       },
+      "earn-income": {
+        "enabled": {
+          "name": "Enable [Vibed] Earn Income",
+          "hint": "Module version of the PF2e Earn Income macro (Quick Actions or the VibeModuleRP Macros compendium). Adds Perception, Fortitude, Reflex and Will to the skill list for GM-assigned jobs, waits for Dice So Nice before showing the result, and adds the earned coins to the character's inventory."
+        },
+        "defaults": {
+          "name": "Earn Income defaults",
+          "hint": "Internal: last used skill, task level and days."
+        }
+      },
       "treat-wounds": {
         "enabled": {
           "name": "Enable [Vibed] Treat Wounds and Battle Medicine",
@@ -692,14 +1032,42 @@
           "hint": "When an effect, condition or affliction is added to an actor, copies missing traits (mental, emotion, auditory, etc., plus rarity/traditions) from its origin spell or feat into the effect before the system's immunity checks run. This makes mindless creatures correctly immune to mental effects and fixes other trait-based immunities where the effect compendium entry is missing traits."
         }
       },
+      "identify-item": {
+        "enabled": {
+          "name": "Enable [Vibed] Identify Item",
+          "hint": "GM-only Identify Item macro (Quick Actions or the VibeModuleRP Macros compendium). Load an unidentified item, tick the party members who try, and they roll the system's blind identify check one after another (best chance first) until someone succeeds or everyone fails. Optionally advances world time by 10 minutes per attempt. Posts a summary (who tried and the result) and, on success, identifies the item and posts its card for everyone."
+        }
+      },
+      "recall-knowledge": {
+        "enabled": {
+          "name": "Enable [Vibed] Recall Knowledge",
+          "hint": "Recall Knowledge for PF2E Bestiary Tracking (Quick Actions or the VibeModuleRP Macros compendium). Target ONE creature that is already in the Bestiary and pick one thing to ask about (or Custom); its name is revealed automatically. The GM gets a GM-only card with the same tables as the Workbench Recall_Knowledge macro plus this character's attempt count and the results for this attempt, and decides in a popup what to reveal. Clear count on the card resets the count. A revealed immunity, weakness or resistance is always revealed whole (value and exceptions too), however it is revealed."
+        }
+      },
+      "exploit-vuln-bestiary": {
+        "enabled": {
+          "name": "Enable Exploit Vulnerability → Bestiary reveal",
+          "hint": "Adds checkboxes to the immunities, weaknesses and resistances in the PF2e Exploit Vulnerability result window and a \"Reveal info to Bestiary\" button that reveals the ticked entries (with their values and exceptions) in the creature's PF2E Bestiary Tracking entry. Entries already revealed are greyed out. The creature must already be in the Bestiary."
+        }
+      },
+      "loot-distributor": {
+        "enabled": {
+          "name": "Enable [Vibed] Loot Distributor",
+          "hint": "Loot Distributor macro (Quick Actions or the VibeModuleRP Macros compendium). Sell items from the selected character's inventory for the gp/sp/cp you enter (prefilled with half the item's value), optionally split the total evenly between the party, and post the result in chat. Distribute Coins splits an amount of your coins evenly between the party (you keep your share), breaking larger coins into change when needed."
+        }
+      },
       "party-hub": {
         "enabled": {
           "name": "Enable Party Hub",
-          "hint": "Adds a Party Hub window (Feature Hub button or Ctrl+Alt+P) showing two characters of your choice side by side: portrait, HP and their actions, reactions and free actions. Pick the characters with the gear button in the window title bar (saved per user). Used entries are crossed out until the start of that character's next turn; per-day entries follow their own count and refresh on rest."
+          "hint": "Adds a Party Hub window (Feature Hub button or Ctrl+Alt+P) showing two characters of your choice side by side: portrait, HP and their actions, reactions and free actions. Pick the characters and HP bar colors with the gear button in the window title bar (saved per user). Used entries are crossed out until the start of that character's next turn; per-day entries follow their own count and refresh on rest."
         },
         "assignments": {
           "name": "Party Hub characters",
           "hint": "Internal: which characters are shown in the Party Hub columns."
+        },
+        "hpThresholds": {
+          "name": "Party Hub HP bar thresholds",
+          "hint": "Internal: HP % at which the Party Hub HP bar turns orange / red (edited in the hub's settings view)."
         }
       }
     },
@@ -738,7 +1106,29 @@
       "noFreeActions": "No free actions.",
       "attacks": "Attacks",
       "noAttacks": "No attacks.",
-      "reloadOnSheet": "Reload from the character sheet."
+      "reloadOnSheet": "Reload from the character sheet.",
+      "tabActions": "Actions",
+      "tabInventory": "Inventory",
+      "tabSpells": "Spells",
+      "noSpells": "No spells.",
+      "slotsRemaining": "Slots remaining",
+      "emptySlot": "Empty Slot",
+      "slotsMax": "Spell slots",
+      "noItems": "No items.",
+      "settings": {
+        "title": "Settings",
+        "back": "Back",
+        "hpBar": "HP bar colors",
+        "hpBarHint": "The HP bar turns orange at or below the first value and red at or below the second (percent of max HP). Saved per user.",
+        "hpMid": "Orange at or below",
+        "hpLow": "Red at or below",
+        "resetDefaults": "Reset to defaults (50% / 25%)",
+        "thresholdInvalid": "Red must be lower than orange (0–100%)."
+      },
+      "rest": {
+        "yes": "Yes",
+        "no": "No"
+      }
     }
   }
 }

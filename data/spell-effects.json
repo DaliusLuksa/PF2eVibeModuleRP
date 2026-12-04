@@ -19,11 +19,29 @@
     "duration": 10,
     "durationMode": "caster"
   },
+  "Circle of Weakness": {
+    "window": "persistent",
+    "effects": [
+      "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CircWeakInArea01"
+    ],
+    "mode": "inside",
+    "duration": 10,
+    "durationMode": "caster",
+    "affects": "all",
+    "includeSelf": true,
+    "includeNeutral": true,
+    "choices": {
+      "energyType": {
+        "label": "Damage type",
+        "options": ["acid", "cold", "electricity", "fire", "force", "sonic"]
+      }
+    }
+  },
   "Calm": {
     "window": "instant",
     "effects": [
       "Compendium.pf2e-vibemodulerp.calm-effects.Item.QalmVibes0000000"
     ]
   },
-  "_help": "Key each entry by an exact spell NAME. Value is either an array of Item UUIDs (just the effects) or an object: { window: \"persistent\"|\"instant\" (which tab opens after clicking Place), effects: [Item UUIDs], mode: \"inside\"|\"once\", duration: rounds (0=unlimited), durationMode: \"combat\"|\"caster\", terrain: \"difficult\"|\"greater\" (optional, makes the area difficult/greater difficult terrain on the token ruler), terrainStride: true/false (default true), terrainFly: true/false (default false) }. Effects are PF2e spell-effect Item UUIDs (grab them from any effect, e.g. Compendium.pf2e.spell-effects.Item.<id>)."
+  "_help": "Key each entry by an exact spell NAME. Value is either an array of Item UUIDs (just the effects) or an object: { window: \"persistent\"|\"instant\" (which tab opens after clicking Place), effects: [Item UUIDs], mode: \"inside\"|\"once\", duration: rounds (0=unlimited), durationMode: \"combat\"|\"caster\", terrain: \"difficult\"|\"greater\" (optional, makes the area difficult/greater difficult terrain on the token ruler), terrainStride: true/false (default true), terrainFly: true/false (default false), affects: \"all\"|\"allies\"|\"enemies\" (judged from the caster's side, default all), includeSelf / includeNeutral: true/false (default true), choices: { flagName: { label, options: [values] } } (asked in a popup on Place, copied onto the markers; Effect Automator fills the outcome effect's ChoiceSet with the same flag) }. Effects are PF2e spell-effect Item UUIDs (grab them from any effect, e.g. Compendium.pf2e.spell-effects.Item.<id>)."
 }

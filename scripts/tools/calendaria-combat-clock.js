@@ -3,6 +3,9 @@ import { Manager } from "../core/manager.js";
 const SOCKET_EVENT = `module.${Manager.id}`;
 const SOCKET_ACTION_CLOCK_REQUEST = "calendariaClockRequest";
 const SOCKET_ACTION_HEARTBEAT = "calendariaClockHeartbeat";
+const SOCKET_ACTION_TIME_SYNC = "calendariaClockTimeSync";
+/** A client further behind the GM's clock than this (seconds) asks the GM for a time sync. */
+const TIME_SYNC_TOLERANCE_SEC = 5;
 /** Heartbeat never fires faster than this, even if Calendaria's interval is 1 s. */
 const MIN_HEARTBEAT_SEC = 10;
 /** Our own watchdog save is abandoned (busy flag released) after this long. */
@@ -34,6 +37,13 @@ const JOIN_REQUEST_FALLBACK_MS = 20000;
  *    combat state so clients correct their running flag and log combat mismatches.
  *  - Joiners ask for the state once Calendaria's own `calendaria.ready` fired (its
  *    clock listener only exists from then on).
+ *  - The heartbeat also carries the GM's clock time. A client more than
+ *    TIME_SYNC_TOLERANCE_SEC behind asks the GM for a time sync; the GM saves its
+ *    unsaved seconds to world time, which snaps every client onto the GM's time
+ *    (clients can't write world time or Calendaria's private counter themselves).
+ *  - Every save we do ourselves (watchdog, time sync, join flush) goes through
+ *    `_saveUnsaved`: one save at a time, 20 s timeout, so a hanging save can never
+ *    block a reply.
  */
 export class CalendariaCombatClockTool {
 	static id = "calendaria-combat-clock";
@@ -72,8 +82,8 @@ export class CalendariaCombatClockTool {
 	/** Heartbeat interval id (runs on every GM client; only the Primary GM acts). */
 	static _heartbeatId = null;
 	static _heartbeatMs = 0;
-	/** Our own watchdog save in flight. */
-	static _watchdogBusy = false;
+	/** One of our own saves (watchdog / time sync / join flush) in flight. */
+	static _saveBusy = false;
 	/** Date.now() when unsaved seconds were first seen above the threshold (diagnostics). */
 	static _stuckSince = null;
 	/** Client side: last logged combat-mismatch key, so the warning isn't repeated every beat. */
@@ -291,7 +301,7 @@ export class CalendariaCombatClockTool {
 	 * anything clearly above that means commits are being skipped.
 	 */
 	static async _watchdog(tc) {
-		if (this._watchdogBusy) return;
+		if (this._saveBusy) return;
 		if (!tc.running || this._combatBlocks()) { this._stuckSince = null; return; }
 		const intervalSec = this._advanceIntervalSec();
 		if (intervalSec <= 1) return; // Calendaria's direct mode advances every second itself
@@ -302,18 +312,35 @@ export class CalendariaCombatClockTool {
 		const threshold = intervalSec * 2 * speed;
 		if (unsaved <= threshold) { this._stuckSince = null; return; }
 		this._stuckSince ??= Date.now();
-		this._watchdogBusy = true;
+		const saved = await this._saveUnsaved(tc, "watchdog");
+		if (saved > 0) {
+			const stuckFor = Math.round((Date.now() - this._stuckSince) / 1000);
+			console.log(`${Manager.id} | Calendaria clock: commit not landing — watchdog saved ${saved}s of real-time clock to world time (unsaved above ${threshold}s, first seen ${stuckFor}s ago)`);
+		}
+	}
+
+	/**
+	 * Save the GM's unsaved real-time seconds to world time (one save at a time, with a
+	 * timeout so a hanging save never blocks the caller). Calendaria's `#reconcileCommit`
+	 * subtracts the delta from its own counters on every client, so every client ends
+	 * on the GM's clock time. Returns the seconds saved (0 = nothing saved / busy / failed).
+	 */
+	static async _saveUnsaved(tc, reason) {
+		if (this._saveBusy) return 0;
+		const unsaved = Math.floor((tc.predictedWorldTime ?? game.time.worldTime) - game.time.worldTime);
+		if (!(unsaved >= 1)) return 0;
+		this._saveBusy = true;
 		try {
 			await Promise.race([
 				game.time.advance(unsaved),
-				new Promise((_, reject) => setTimeout(() => reject(new Error("watchdog save timed out")), WATCHDOG_SAVE_TIMEOUT_MS))
+				new Promise((_, reject) => setTimeout(() => reject(new Error(`${reason} save timed out`)), WATCHDOG_SAVE_TIMEOUT_MS))
 			]);
-			const stuckFor = Math.round((Date.now() - this._stuckSince) / 1000);
-			console.log(`${Manager.id} | Calendaria clock: commit not landing — watchdog saved ${unsaved}s of real-time clock to world time (unsaved above ${threshold}s, first seen ${stuckFor}s ago)`);
+			return unsaved;
 		} catch (e) {
-			console.warn(`${Manager.id} | Calendaria clock: watchdog save of ${unsaved}s failed`, e);
+			console.warn(`${Manager.id} | Calendaria clock: ${reason} save of ${unsaved}s failed`, e);
+			return 0;
 		} finally {
-			this._watchdogBusy = false;
+			this._saveBusy = false;
 		}
 	}
 
@@ -327,7 +354,9 @@ export class CalendariaCombatClockTool {
 				action: SOCKET_ACTION_HEARTBEAT,
 				running,
 				combatId: combat?.id ?? null,
-				combatStarted: !!combat?.started
+				combatStarted: !!combat?.started,
+				hostTime: Math.floor(tc.predictedWorldTime ?? game.time.worldTime),
+				worldTime: game.time.worldTime
 			});
 			game.socket.emit("module.calendaria", { type: "clockUpdate", data: { running, ratio } });
 		} catch (e) {
@@ -354,6 +383,30 @@ export class CalendariaCombatClockTool {
 			}
 		}
 		this._lastMismatchKey = key;
+
+		// Time check: only while the GM's clock runs and nothing pauses it here. A client
+		// that was stopped until this beat has no unsaved seconds, so its time = worldTime.
+		if (data.running && !localBlocks && typeof data.hostTime === "number") {
+			const localTime = tc.running ? (tc.predictedWorldTime ?? game.time.worldTime) : game.time.worldTime;
+			const behind = Math.floor(data.hostTime - localTime);
+			if (behind > TIME_SYNC_TOLERANCE_SEC) {
+				console.log(`${Manager.id} | Calendaria clock: ${behind}s behind the GM — requesting time sync`);
+				try { game.socket.emit(SOCKET_EVENT, { action: SOCKET_ACTION_TIME_SYNC, behind }); } catch {}
+			}
+		}
+	}
+
+	/** Primary GM: a client is behind — save the GM's unsaved seconds so it snaps to the GM's time. */
+	static async _onTimeSyncRequest(data, senderId) {
+		if (!this._enabled) return;
+		if (!this._isPrimaryGM()) return;
+		const tc = this._timeClock();
+		if (!tc?.running || this._combatBlocks()) return;
+		const saved = await this._saveUnsaved(tc, "time sync");
+		if (saved > 0) {
+			const who = game.users.get(senderId)?.name ?? senderId;
+			console.log(`${Manager.id} | Calendaria clock: time sync — saved ${saved}s for ${who} (was ${data?.behind ?? "?"}s behind)`);
+		}
 	}
 
 	static _timeClock() {
@@ -378,14 +431,8 @@ export class CalendariaCombatClockTool {
 		if (!tc) return;
 		try {
 			const running = !!tc.running;
-			if (running) {
-				const acc = (tc.predictedWorldTime ?? game.time.worldTime) - game.time.worldTime;
-				if (acc > 0.5) {
-					try { await game.time.advance(acc); } catch (e) {
-						console.warn(`${Manager.id} | clock resync flush failed`, e);
-					}
-				}
-			}
+			// Timeout-guarded: a hanging save used to block this reply until the next heartbeat.
+			if (running) await this._saveUnsaved(tc, "join flush");
 			const ratio = typeof tc.increment === "number" ? tc.increment : 1;
 			game.socket.emit("module.calendaria", { type: "clockUpdate", data: { running, ratio } });
 		} catch (e) {
@@ -410,6 +457,8 @@ export class CalendariaCombatClockTool {
 		} else if (data.action === SOCKET_ACTION_HEARTBEAT) {
 			if (!game.users.get(senderId)?.isGM) return;
 			this._onHeartbeat(data);
+		} else if (data.action === SOCKET_ACTION_TIME_SYNC) {
+			this._onTimeSyncRequest(data, senderId);
 		}
 	}
 }

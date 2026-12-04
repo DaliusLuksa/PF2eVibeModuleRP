@@ -1,0 +1,132 @@
+{{#*inline "ldRecipients"}}
+<div class="ld-recipients">
+    {{#each recipients}}
+    <label class="ld-recipient {{#unless checked}}ld-off{{/unless}}">
+        <input type="checkbox" data-recipient="{{id}}" {{#if checked}}checked{{/if}} {{#if self}}disabled{{/if}} />
+        <img src="{{img}}" width="20" height="20" alt="" />
+        <span>{{name}}</span>
+    </label>
+    {{/each}}
+</div>
+<div class="ld-preview">
+    {{localize "pf2e-vibemodulerp.lootDistributor.window.eachGets" count=preview.count}}
+    <strong class="ld-share-value">{{preview.share}}</strong>
+    <span class="ld-remainder" {{#unless preview.remainder}}hidden{{/unless}}>
+        — {{localize "pf2e-vibemodulerp.lootDistributor.window.remainderTo"}}
+        <strong class="ld-remainder-value">{{preview.remainder}}</strong>
+    </span>
+</div>
+{{/inline}}
+<section class="vibe-loot-distributor-body">
+    <nav class="ld-modes">
+        <button type="button" class="ld-mode {{#if sellMode}}active{{/if}}" data-action="mode" data-mode="sell">
+            <i class="fa-solid fa-coins"></i> {{localize "pf2e-vibemodulerp.lootDistributor.window.sellMode"}}
+        </button>
+        <button type="button" class="ld-mode {{#if coinsMode}}active{{/if}}" data-action="mode" data-mode="coins">
+            <i class="fa-solid fa-hand-holding-dollar"></i> {{localize "pf2e-vibemodulerp.lootDistributor.window.coinsMode"}}
+        </button>
+    </nav>
+
+    {{#if sellMode}}
+    <div class="ld-sell">
+        {{#if rows.length}}
+        <div class="ld-head">
+            <span class="ld-col-item">{{localize "pf2e-vibemodulerp.lootDistributor.window.item"}}</span>
+            <span class="ld-col-qty">{{localize "pf2e-vibemodulerp.lootDistributor.window.quantity"}}</span>
+            <span class="ld-col-coin">{{localize "PF2E.CurrencyAbbreviations.gp"}}</span>
+            <span class="ld-col-coin">{{localize "PF2E.CurrencyAbbreviations.sp"}}</span>
+            <span class="ld-col-coin">{{localize "PF2E.CurrencyAbbreviations.cp"}}</span>
+            <span class="ld-col-total"></span>
+            <span class="ld-col-remove"></span>
+        </div>
+        {{/if}}
+        <ul class="ld-rows">
+            {{#each rows}}
+            <li class="ld-row" data-row-key="{{key}}">
+                <span class="ld-col-item">
+                    {{#if img}}<a class="ld-img-link" data-action="postItem" data-tooltip="{{localize "pf2e-vibemodulerp.lootDistributor.window.postItem"}}"><img class="ld-img" src="{{img}}" width="24" height="24" alt="" /></a>{{else}}<span class="ld-img ld-img-empty"></span>{{/if}}
+                    <select data-field="itemId">
+                        <option value="" {{#unless hasItem}}selected{{/unless}}>{{localize "pf2e-vibemodulerp.lootDistributor.window.chooseItem"}}</option>
+                        {{#each options}}
+                        <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+                        {{/each}}
+                    </select>
+                </span>
+                {{#if hasItem}}
+                <input class="ld-col-qty" type="number" data-field="quantity" min="0" max="{{max}}" step="1" value="{{quantity}}" />
+                <input class="ld-col-coin" type="number" data-field="gp" min="0" step="1" value="{{gp}}" />
+                <input class="ld-col-coin" type="number" data-field="sp" min="0" step="1" value="{{sp}}" />
+                <input class="ld-col-coin" type="number" data-field="cp" min="0" step="1" value="{{cp}}" />
+                <span class="ld-col-total ld-row-total">{{rowTotal}}</span>
+                {{else}}
+                <span class="ld-filler"></span>
+                {{/if}}
+                <button type="button" class="ld-col-remove ld-remove" data-action="removeRow" data-tooltip="{{localize "pf2e-vibemodulerp.lootDistributor.window.removeRow"}}">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </li>
+            {{/each}}
+        </ul>
+
+        {{#if noItems}}
+        <p class="ld-hint">{{localize "pf2e-vibemodulerp.lootDistributor.window.noItems"}}</p>
+        {{else}}
+        <button type="button" class="ld-add" data-action="addRow">
+            <i class="fa-solid fa-plus"></i> {{localize "pf2e-vibemodulerp.lootDistributor.window.addItem"}}
+        </button>
+        {{/if}}
+
+        <div class="ld-summary">
+            <div class="ld-total">
+                <strong>{{localize "pf2e-vibemodulerp.lootDistributor.window.total"}}</strong>
+                <span class="ld-total-value">{{total}}</span>
+            </div>
+            <label class="ld-split">
+                <input type="checkbox" name="split" {{#if split}}checked{{/if}} />
+                {{localize "pf2e-vibemodulerp.lootDistributor.window.split"}}
+            </label>
+            {{#if showRecipients}}{{> ldRecipients}}{{/if}}
+        </div>
+
+        <footer class="ld-footer">
+            <button type="button" data-action="sell" {{#unless hasRows}}disabled{{/unless}} {{#if busy}}disabled{{/if}}>
+                <i class="fa-solid fa-sack-dollar"></i> {{localize "pf2e-vibemodulerp.lootDistributor.window.sell"}}
+            </button>
+            <button type="button" data-action="cancel">
+                <i class="fa-solid fa-times"></i> {{localize "Cancel"}}
+            </button>
+        </footer>
+    </div>
+    {{/if}}
+
+    {{#if coinsMode}}
+    <div class="ld-coins">
+        <div class="ld-purse">
+            <strong>{{localize "pf2e-vibemodulerp.lootDistributor.window.purse"}}</strong> {{purse}}
+        </div>
+        <div class="ld-amount">
+            <span class="ld-amount-label">{{localize "pf2e-vibemodulerp.lootDistributor.window.amount"}}</span>
+            <label>{{localize "PF2E.CurrencyAbbreviations.gp"}} <input type="number" data-amount="gp" min="0" step="1" value="{{amount.gp}}" /></label>
+            <label>{{localize "PF2E.CurrencyAbbreviations.sp"}} <input type="number" data-amount="sp" min="0" step="1" value="{{amount.sp}}" /></label>
+            <label>{{localize "PF2E.CurrencyAbbreviations.cp"}} <input type="number" data-amount="cp" min="0" step="1" value="{{amount.cp}}" /></label>
+        </div>
+
+        <div class="ld-summary">
+            <div class="ld-total">
+                <strong>{{localize "pf2e-vibemodulerp.lootDistributor.window.total"}}</strong>
+                <span class="ld-total-value">{{total}}</span>
+            </div>
+            {{> ldRecipients}}
+        </div>
+
+        <footer class="ld-footer">
+            <button type="button" data-action="distribute" {{#unless hasAmount}}disabled{{/unless}} {{#if busy}}disabled{{/if}}>
+                <i class="fa-solid fa-hand-holding-dollar"></i> {{localize "pf2e-vibemodulerp.lootDistributor.window.distribute"}}
+            </button>
+            <button type="button" data-action="cancel">
+                <i class="fa-solid fa-times"></i> {{localize "Cancel"}}
+            </button>
+        </footer>
+    </div>
+    {{/if}}
+</section>

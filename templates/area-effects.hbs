@@ -87,6 +87,23 @@
             <p class="ae-hint">{{@root.i18n 'modeHint'}}</p>
         </div>
 
+        <div class="ae-row">
+            <div class="ae-field">
+                <label for="ae-affects">{{@root.i18n 'affectsLabel'}}</label>
+                <select id="ae-affects" name="affects">
+                    <option value="all" {{#if (eq draft.affects 'all')}}selected{{/if}}>{{@root.i18n 'targetAll'}}</option>
+                    <option value="allies" {{#if (eq draft.affects 'allies')}}selected{{/if}}>{{@root.i18n 'targetAllies'}}</option>
+                    <option value="enemies" {{#if (eq draft.affects 'enemies')}}selected{{/if}}>{{@root.i18n 'targetEnemies'}}</option>
+                </select>
+            </div>
+            <div class="ae-field">
+                <label class="ae-rad">&nbsp;</label>
+                <label class="ae-rad"><input type="checkbox" name="affectsSelf" {{#if draft.includeSelf}}checked{{/if}}> {{@root.i18n 'includeSelf'}}</label>
+                <label class="ae-rad"><input type="checkbox" name="affectsNeutral" {{#if draft.includeNeutral}}checked{{/if}}> {{@root.i18n 'includeNeutral'}}</label>
+            </div>
+        </div>
+        <p class="ae-hint">{{@root.i18n 'affectsHint'}}</p>
+
         <div class="ae-field">
             <label>{{@root.i18n 'effectsLabel'}}</label>
             <ul class="ae-effects">

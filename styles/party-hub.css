@@ -13,7 +13,27 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 0.75rem;
+  /* Shared row tracks for the two columns' fixed parts (header, divider,
+     status row, divider, defense, divider, IWR, divider, tabs) + the
+     scrolling sections. Each column is a subgrid over these rows, so every
+     section is as tall as the taller side's and both sides line up. */
+  grid-template-rows: repeat(9, auto) minmax(0, 1fr);
+  column-gap: 0.75rem;
+  row-gap: 0;
+}
+
+/* Every column spans all rows (panel / empty columns just fill them). */
+.vibe-party-hub .ph-columns > .ph-column {
+  grid-row: 1 / -1;
+}
+
+/* Normal columns: exactly 10 direct children, one per shared row track
+   (keep this in sync with templates/party-hub.hbs). */
+.vibe-party-hub .ph-column.ph-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+  row-gap: 0;
 }
 
 .vibe-party-hub .ph-column {
@@ -59,6 +79,126 @@
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+}
+
+/* Hero points — port of the sheet header's `.dots` pips (click +1, right-click −1) */
+.vibe-party-hub .ph-resource {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--font-size-10);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.vibe-party-hub .ph-resource-label {
+  font-weight: bold;
+}
+
+.vibe-party-hub .ph-pips {
+  display: inline-flex;
+  gap: 0.15rem;
+  font-size: var(--font-size-13);
+}
+
+.vibe-party-hub .ph-pips.ph-editable {
+  cursor: pointer;
+}
+
+.vibe-party-hub .ph-pips.ph-editable:hover {
+  text-shadow: 0 0 6px var(--color-shadow-primary, #ff6400);
+}
+
+/* Level + XP — port of the sheet header's `.char-level` */
+.vibe-party-hub .ph-level-block {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  align-self: center;
+}
+
+.vibe-party-hub .ph-level {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 43px;
+  padding-top: 2px;
+  background: url("../../../systems/pf2e/assets/sheet/level-badge.webp") no-repeat center / 40px 43px;
+  color: #fff;
+  text-align: center;
+}
+
+.vibe-party-hub .ph-level-label {
+  font-size: var(--font-size-9, 0.55rem);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  line-height: 1.3;
+  color: var(--color-pf-tertiary-light, #e5d9c5);
+}
+
+.vibe-party-hub .ph-level-value {
+  font-family: var(--serif, serif);
+  font-size: var(--font-size-20, 1.25rem);
+  line-height: 1;
+}
+
+.vibe-party-hub .ph-xp {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 5.5rem;
+}
+
+.vibe-party-hub .ph-xp-input {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-xp-input input {
+  width: 2.8rem;
+  height: 1.2rem;
+  padding: 0 0.15rem;
+  font-size: var(--font-size-12);
+  text-align: right;
+}
+
+.vibe-party-hub .ph-xp-input input:disabled {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.vibe-party-hub .ph-xp-max {
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
+.vibe-party-hub .ph-xp progress {
+  width: 100%;
+  height: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.25);
+  appearance: none;
+}
+
+.vibe-party-hub .ph-xp progress::-webkit-progress-bar {
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.vibe-party-hub .ph-xp progress::-webkit-progress-value {
+  background: #c9a227;
+}
+
+.vibe-party-hub .ph-xp progress::-moz-progress-bar {
+  background: #c9a227;
 }
 
 .vibe-party-hub .ph-name {
@@ -116,6 +256,13 @@
 
 .vibe-party-hub .ph-mirror {
   transform: scaleX(-1);
+}
+
+/* The flourish art is dark (made for the light parchment sheet) and vanishes
+   on Foundry's dark window theme — lighten it there (light theme keeps it as-is). */
+.vibe-party-hub.theme-dark .ph-flourish,
+.theme-dark .vibe-party-hub:not(.theme-light) .ph-flourish {
+  filter: invert(1) sepia(0.35) brightness(0.85);
 }
 
 .vibe-party-hub .ph-line {
@@ -419,62 +566,146 @@
   text-shadow: 0 0 2px var(--text-light, #fff);
 }
 
-/* ARMOR CLASS block — port of the pf2e sheet sidebar `.armor-class`
-   (same grid, shield-blue/shield-red art, stat badges). */
-.vibe-party-hub .ph-armor-class {
-  position: relative;
+/* Defense block: Perception + Initiative (left) | AC + shield (right).
+   Ports of the pf2e sheet sidebar (sidebar.hbs) — same calls, same art. */
+.vibe-party-hub .ph-defense {
   display: grid;
-  grid: "ac shield-hp shield-footer" 4.625rem "shield-data shield-data shield-data" auto / 4.125rem 3.75rem auto;
-  column-gap: 0.25rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 0.6rem;
+  align-items: start;
   margin-bottom: 0.25rem;
 }
 
-.vibe-party-hub .ph-armor-class.ph-no-shield {
-  grid: "ac ." 4.625rem / 4.125rem auto;
-}
-
-.vibe-party-hub .ph-ac,
-.vibe-party-hub .ph-shield-hp {
+/* --- Left: Perception + Initiative --- */
+.vibe-party-hub .ph-awareness {
   display: flex;
   flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.vibe-party-hub .ph-stat-row {
+  display: flex;
   align-items: center;
-  justify-content: flex-start;
-  height: 4.625rem;
-  padding: 0.875rem 0.625rem 0;
-  text-align: center;
+  gap: 0.3rem;
+  min-width: 0;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-roll-icon {
+  flex: none;
+  font-size: var(--font-size-14);
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.vibe-party-hub .ph-roll-icon:hover {
+  opacity: 1;
+  text-shadow: 0 0 6px var(--color-shadow-primary, #ff6400);
+}
+
+.vibe-party-hub .ph-roll-icon.disabled {
+  opacity: 0.35;
+  cursor: default;
+  text-shadow: none;
+}
+
+.vibe-party-hub .ph-stat-name {
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-stat-mod {
+  font-weight: bold;
+  font-size: var(--font-size-14);
+  text-decoration: underline dotted;
+  cursor: help;
+}
+
+.vibe-party-hub .ph-rank {
+  flex: none;
+  margin-left: auto;
+  padding: 0 0.35rem;
+  height: 1.125rem;
+  line-height: 1.05rem;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
+  background: var(--color-proficiency-untrained, #424242);
   color: #fff;
+  font-size: var(--font-size-10);
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-rank[data-rank="1"] { background: var(--color-proficiency-trained, #171f69); }
+.vibe-party-hub .ph-rank[data-rank="2"] { background: var(--color-proficiency-expert, #3c005e); }
+.vibe-party-hub .ph-rank[data-rank="3"] { background: var(--color-proficiency-master, #664400); }
+.vibe-party-hub .ph-rank[data-rank="4"] { background: var(--color-proficiency-legendary, #5e0000); }
+
+.vibe-party-hub .ph-senses {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+}
+
+/* Sheet's `.tag.tag_secondary` sense tags */
+.vibe-party-hub .ph-sense {
+  padding: 0 0.35rem;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  border-radius: 2px;
+  background: var(--color-pf-secondary, #171f69);
+  color: #fff;
+  font-size: var(--font-size-10);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.1rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-init-stat {
+  flex: 1;
+  min-width: 0;
+  height: 1.4rem;
+  font-size: var(--font-size-12);
+}
+
+/* --- Right: AC badge + shield HP bar --- */
+.vibe-party-hub .ph-armor {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.vibe-party-hub .ph-armor.ph-no-shield {
+  justify-content: center;
 }
 
 .vibe-party-hub .ph-ac {
-  grid-area: ac;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 3.6rem;
+  height: 4rem;
+  padding-top: 0.7rem;
+  text-align: center;
+  color: #fff;
+  cursor: help;
   background: url("../../../systems/pf2e/assets/sheet/shield-blue.webp") no-repeat center center / contain;
 }
 
-.vibe-party-hub .ph-shield-hp {
-  grid-area: shield-hp;
-  background: url("../../../systems/pf2e/assets/sheet/shield-red.webp") no-repeat center center / contain;
-}
-
-.vibe-party-hub .ph-ac-value,
-.vibe-party-hub .ph-shield-hp input {
-  width: 3rem;
+.vibe-party-hub .ph-ac-value {
   font-family: var(--serif, serif);
-  font-size: var(--font-size-26);
+  font-size: var(--font-size-24, 1.5rem);
   line-height: 1.1;
-  color: #fff;
-}
-
-.vibe-party-hub .ph-shield-hp input {
-  height: auto;
-  padding: 0;
-  border: none;
-  background: transparent;
-  box-shadow: none;
-  text-align: center;
-}
-
-.vibe-party-hub .ph-shield-hp input:disabled {
-  color: var(--color-pf-tertiary, #ccc);
 }
 
 .vibe-party-hub .ph-sidebar-label {
@@ -483,59 +714,84 @@
   text-transform: uppercase;
   letter-spacing: 0.03em;
   line-height: 1.1;
-  white-space: normal;
 }
 
-.vibe-party-hub .ph-shield-max-status {
-  grid-area: shield-footer;
-  display: inline-flex;
-  flex-direction: column;
-  justify-content: center;
-  justify-self: center;
-  gap: 0.25rem;
-}
-
-.vibe-party-hub .ph-max {
+.vibe-party-hub .ph-shield {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 0.2rem;
+}
+
+.vibe-party-hub .ph-shield .ph-hp-value {
+  display: inline-flex;
   align-items: center;
+  gap: 0.2rem;
 }
 
-.vibe-party-hub .ph-max .ph-sidebar-label {
-  width: 6em;
-  text-align: center;
+.vibe-party-hub .ph-shield input[data-ph-shield-hp] {
+  width: 2.6rem;
+  height: 1.2rem;
+  padding: 0 0.15rem;
+  font-size: var(--font-size-12);
+  font-weight: bold;
+  text-align: right;
 }
 
-.vibe-party-hub .ph-max-value {
-  font: normal var(--font-size-26)/1em var(--serif, serif);
-  color: var(--color-pf-tertiary, #ccc);
+.vibe-party-hub .ph-shield input[data-ph-shield-hp]:disabled {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.vibe-party-hub .ph-shield-bar > div {
+  background: #8c2a1c;
+}
+
+.vibe-party-hub .ph-shield.ph-broken .ph-shield-bar > div {
+  background: #6b6b6b;
+}
+
+.vibe-party-hub .ph-shield-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
 }
 
 .vibe-party-hub .ph-status {
-  display: flex;
+  flex: none;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 0.3rem;
+  gap: 0.2rem;
+}
+
+.vibe-party-hub .ph-shield.ph-broken .ph-status,
+.vibe-party-hub .ph-shield.ph-destroyed .ph-status {
+  color: #d33;
 }
 
 .vibe-party-hub .ph-shield-stats {
-  grid-area: shield-data;
+  flex: 1;
+  min-width: 0;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.5rem;
-  margin: 0.4rem 0 0;
-  padding: 0 0.25rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
 }
 
 .vibe-party-hub .ph-shield-stats li {
   display: flex;
   align-items: center;
+  min-width: 0;
 }
 
 .vibe-party-hub .ph-shield-label {
   flex: none;
-  height: 1.25rem;
+  height: 1.15rem;
   width: auto;
   position: relative;
   z-index: 1;
@@ -551,27 +807,16 @@
 
 .vibe-party-hub .ph-stat-value {
   flex: 1;
-  height: 1.25rem;
-  margin-left: -0.5rem;
-  padding-left: 0.5rem;
+  min-width: 0;
+  height: 1.15rem;
+  margin-left: -0.45rem;
+  padding-left: 0.45rem;
   border: 1px solid #956d58;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), inset 0 0 4px rgba(0, 0, 0, 0.5);
   color: var(--color-pf-tertiary, #ccc);
-  font-size: var(--font-size-14);
-  line-height: 1.15rem;
+  font-size: var(--font-size-12);
+  line-height: 1.05rem;
   text-align: center;
-}
-
-/* Sheet header's "Modifiers" button — top-right of the block */
-.vibe-party-hub .ph-modifiers-btn {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: auto;
-  height: 1.3rem;
-  line-height: 1;
-  padding: 0 0.45rem;
-  font-size: var(--font-size-11);
 }
 
 /* AC modifiers tooltip (rendered by Foundry's tooltip, outside the window) */
@@ -611,4 +856,909 @@
 
 .ph-modifiers-tooltip .ph-mod-value {
   font-weight: bold;
+}
+
+/* Settings view — replaces the columns inside the same window (gear toggles) */
+.vibe-party-hub .ph-assign-btn.ph-active {
+  color: var(--color-warm-1, #ff6400);
+  text-shadow: 0 0 6px var(--color-shadow-primary, #ff6400);
+}
+
+.vibe-party-hub .ph-settings {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.vibe-party-hub .ph-settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.vibe-party-hub .ph-settings-group {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid #bbb;
+  border-radius: 5px;
+}
+
+.vibe-party-hub .ph-settings-group legend {
+  padding: 0 0.35rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.vibe-party-hub .ph-settings-group .hint {
+  margin: 0 0 0.4rem;
+  font-size: var(--font-size-12);
+  opacity: 0.8;
+}
+
+.vibe-party-hub .ph-settings-group .form-group label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.vibe-party-hub .ph-settings-group input[type="number"] {
+  width: 4rem;
+  flex: none;
+  text-align: right;
+}
+
+.vibe-party-hub .ph-unit {
+  flex: none;
+}
+
+.vibe-party-hub .ph-swatch {
+  flex: none;
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.4);
+}
+
+.vibe-party-hub .ph-swatch.ph-high { background: #3b9b3b; }
+.vibe-party-hub .ph-swatch.ph-mid { background: #c98a1c; }
+.vibe-party-hub .ph-swatch.ph-low { background: #b33030; }
+
+.vibe-party-hub .ph-hp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  margin: 0.4rem 0 0.5rem;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.vibe-party-hub .ph-legend-error {
+  display: none;
+  color: #d33;
+}
+
+.vibe-party-hub .ph-hp-legend.ph-invalid .ph-legend-item {
+  display: none;
+}
+
+.vibe-party-hub .ph-hp-legend.ph-invalid .ph-legend-error {
+  display: inline;
+}
+
+.vibe-party-hub .ph-reset {
+  width: auto;
+}
+
+.vibe-party-hub .ph-settings-footer {
+  flex: none;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.vibe-party-hub .ph-settings-footer button {
+  flex: 1;
+}
+
+/* Recovery row — port of the sheet sidebar's `.hp-small`, full width under the header */
+.vibe-party-hub .ph-recovery {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 0.45rem;
+}
+
+.vibe-party-hub .ph-recovery .ph-roll-icon {
+  font-size: var(--font-size-16);
+}
+
+.vibe-party-hub .ph-condition-pips {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.05rem;
+  line-height: 1;
+}
+
+.vibe-party-hub .ph-condition-pips.ph-editable {
+  cursor: pointer;
+}
+
+.vibe-party-hub .ph-condition-pips.ph-editable:hover .ph-pips {
+  text-shadow: 0 0 6px var(--color-shadow-primary, #ff6400);
+}
+
+.vibe-party-hub .ph-condition-label {
+  font-size: var(--font-size-10);
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-pf-tertiary-light, #e5d9c5);
+}
+
+.vibe-party-hub .ph-condition-pips .ph-pips {
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-recovery-buttons {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+/* Column panel (Rest / Coins) — replaces only that character's column */
+.vibe-party-hub .ph-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.vibe-party-hub .ph-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.vibe-party-hub .ph-panel-portrait {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  object-position: top center;
+  border: 1px solid #bbb;
+  border-radius: 6px;
+}
+
+.vibe-party-hub .ph-panel-title {
+  font-size: var(--font-size-12);
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.85;
+}
+
+.vibe-party-hub .ph-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.vibe-party-hub .ph-rest-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  text-align: center;
+}
+
+.vibe-party-hub .ph-rest-body .ph-name {
+  margin: 0;
+}
+
+.vibe-party-hub .ph-rest-body p {
+  margin: 0;
+  font-size: var(--font-size-16);
+}
+
+.vibe-party-hub .ph-rest-body .ph-settings-footer {
+  width: min(100%, 18rem);
+}
+
+/* Coins panel: Add | Remove switch, 4 labels in one line, 4 inputs below */
+.vibe-party-hub .ph-coin-mode {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.vibe-party-hub .ph-coin-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 0.4rem;
+  row-gap: 0.25rem;
+  align-items: center;
+}
+
+.vibe-party-hub .ph-coin-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  font-size: var(--font-size-12);
+  font-weight: bold;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vibe-party-hub .ph-coin-label img {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: none;
+}
+
+.vibe-party-hub .ph-coin-grid input {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+}
+
+.vibe-party-hub .ph-coin-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--font-size-13);
+}
+
+/* Inventory: "+" coins button + Bulk row with invested on the right */
+.vibe-party-hub .ph-coins-btn {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  line-height: 1;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-inv-bulk-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-inv-bulk-row .ph-inv-encumbrance {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.vibe-party-hub .ph-inv-bulk-row .ph-inv-invested {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Per-column tab buttons (Actions | Inventory) — header above stays fixed */
+.vibe-party-hub .ph-tabs {
+  flex: none;
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.vibe-party-hub .ph-tab {
+  flex: 1;
+  width: auto;
+  height: 1.7rem;
+  line-height: 1;
+  padding: 0 0.5rem;
+  font-size: var(--font-size-12);
+  opacity: 0.75;
+}
+
+.vibe-party-hub .ph-tab.active {
+  opacity: 1;
+  border-color: var(--color-warm-1, #ff6400);
+  box-shadow: 0 0 4px var(--color-warm-1, #ff6400);
+}
+
+/* Inventory tab — port of the sheet's inventory (item-line.hbs) */
+.vibe-party-hub .ph-inv-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-coins {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.vibe-party-hub .ph-coin {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-weight: bold;
+}
+
+.vibe-party-hub .ph-coin img {
+  width: 18px;
+  height: 18px;
+  border: none;
+}
+
+.vibe-party-hub .ph-inv-invested.over {
+  color: #d33;
+}
+
+.vibe-party-hub .ph-inv-encumbrance,
+.vibe-party-hub .ph-inv-capacity {
+  position: relative;
+  height: 1.1rem;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  font-size: var(--font-size-11);
+}
+
+.vibe-party-hub .ph-inv-encumbrance {
+  margin-bottom: 0.35rem;
+}
+
+.vibe-party-hub .ph-inv-enc-bar,
+.vibe-party-hub .ph-inv-capacity-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #3b7d3b;
+  opacity: 0.7;
+}
+
+.vibe-party-hub .ph-inv-encumbrance.encumbered .ph-inv-enc-bar { background: #c98a1c; }
+.vibe-party-hub .ph-inv-encumbrance.over .ph-inv-enc-bar,
+.vibe-party-hub .ph-inv-capacity.over .ph-inv-capacity-bar { background: #b33030; }
+
+.vibe-party-hub .ph-inv-enc-label,
+.vibe-party-hub .ph-inv-capacity-label {
+  position: relative;
+  display: block;
+  padding: 0 0.4rem;
+  line-height: 1.1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vibe-party-hub .ph-inv-header,
+.vibe-party-hub .ph-inv-line {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.vibe-party-hub .ph-inv-header {
+  margin-top: 0.4rem;
+  padding: 0.1rem 0.25rem;
+  border-bottom: 1px solid rgba(91, 11, 12, 0.6);
+  font-size: var(--font-size-11);
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.vibe-party-hub .ph-inv-header-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.vibe-party-hub .ph-inv-qty {
+  flex: none;
+  width: 3.6rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-inv-header .ph-inv-qty,
+.vibe-party-hub .ph-inv-header .ph-inv-bulk {
+  font-size: var(--font-size-10);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vibe-party-hub .ph-inv-bulk {
+  flex: none;
+  width: 2.2rem;
+  text-align: center;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-inv-controls {
+  flex: none;
+  width: 4.8rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.3rem;
+}
+
+.vibe-party-hub .ph-inv-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vibe-party-hub .ph-inv-item > .ph-inv-line {
+  padding: 0.1rem 0.25rem;
+  min-height: 1.9rem;
+}
+
+.vibe-party-hub .ph-inv-list > .ph-inv-item:nth-child(odd) > .ph-inv-line {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.vibe-party-hub .ph-inv-item > .ph-inv-line:hover {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.vibe-party-hub .ph-inv-icon {
+  width: 1.75rem;
+  height: 1.75rem;
+  max-width: 1.75rem;
+}
+
+.vibe-party-hub .ph-inv-name {
+  cursor: pointer;
+}
+
+.vibe-party-hub .ph-inv-uses {
+  font-size: var(--font-size-11);
+  opacity: 0.8;
+}
+
+.vibe-party-hub .ph-inv-ctl {
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.vibe-party-hub .ph-inv-ctl:hover {
+  opacity: 1;
+  text-shadow: 0 0 6px var(--color-shadow-primary, #ff6400);
+}
+
+.vibe-party-hub .ph-inv-ctl:not([data-ph-carry]):not([data-ph-invest]):not([data-ph-qty]):not([data-ph-container]) {
+  cursor: default;
+}
+
+.vibe-party-hub .ph-carry,
+.vibe-party-hub .ph-invested {
+  opacity: 0.45;
+}
+
+.vibe-party-hub .ph-carry.active,
+.vibe-party-hub .ph-invested.active {
+  opacity: 1;
+  /* Sheet: .invested.active / .item-carry-type.active = --color-pf-secondary blue */
+  color: var(--color-pf-secondary, #171f69);
+}
+
+/* That navy is unreadable on the dark hub background: a lighter blue there. */
+.vibe-party-hub.theme-dark .ph-carry.active,
+.vibe-party-hub.theme-dark .ph-invested.active,
+.theme-dark .vibe-party-hub:not(.theme-light) .ph-carry.active,
+.theme-dark .vibe-party-hub:not(.theme-light) .ph-invested.active {
+  color: #6f8cff;
+}
+
+.vibe-party-hub .ph-inv-use {
+  height: 1.4rem;
+  padding: 0 0.4rem;
+  font-size: var(--font-size-11);
+}
+
+.vibe-party-hub .ph-inv-capacity {
+  margin: 0.1rem 0.25rem 0.2rem 2.4rem;
+  height: 0.95rem;
+  font-size: var(--font-size-10);
+}
+
+.vibe-party-hub .ph-inv-capacity-label {
+  line-height: 0.95rem;
+}
+
+/* Container contents: indented under their container, like the sheet */
+.vibe-party-hub .ph-inv-contents {
+  margin-left: 1.2rem;
+  padding-left: 0.3rem;
+  border-left: 1px solid rgba(91, 11, 12, 0.6);
+}
+
+/* Spells tab — port of the sheet's spellcasting tab (reuses the inventory row styles) */
+.vibe-party-hub .ph-spell-entry {
+  margin-bottom: 0.6rem;
+}
+
+.vibe-party-hub .ph-spell-entry-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+
+.vibe-party-hub .ph-spell-entry-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: bold;
+  font-size: var(--font-size-14);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vibe-party-hub .ph-spell-entry-head .ph-rank {
+  margin-left: 0;
+}
+
+.vibe-party-hub .ph-spell-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin: 0.2rem 0 0.1rem;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-spell-attack {
+  cursor: pointer;
+}
+
+.vibe-party-hub .ph-spell-attack:hover {
+  text-shadow: 0 0 6px var(--color-shadow-primary, #ff6400);
+}
+
+.vibe-party-hub .ph-focus {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.vibe-party-hub .ph-focus.ph-editable {
+  cursor: pointer;
+}
+
+.vibe-party-hub .ph-focus.ph-editable:hover .ph-pips {
+  text-shadow: 0 0 6px var(--color-shadow-primary, #ff6400);
+}
+
+/* Rank label + its slots side by side (sheet's header-row), not pushed right */
+.vibe-party-hub .ph-spell-group-head {
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
+
+.vibe-party-hub .ph-spell-group-label {
+  flex: none;
+}
+
+.vibe-party-hub .ph-spell-slots {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: var(--font-size-12);
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.vibe-party-hub .ph-spell-slots input {
+  width: 2.2rem;
+  height: 1.3rem;
+  padding: 0;
+  text-align: center;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-slot-infinity {
+  display: inline-block;
+  width: 2.2rem;
+  text-align: center;
+  font-size: var(--font-size-14);
+}
+
+.vibe-party-hub .ph-spell-glyph {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: none;
+  filter: invert(1);
+}
+
+.vibe-party-hub.theme-light .ph-spell-glyph,
+.theme-light .vibe-party-hub:not(.theme-dark) .ph-spell-glyph {
+  filter: none;
+}
+
+.vibe-party-hub .ph-spell-time {
+  flex: none;
+  font-size: var(--font-size-10);
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+/* Expended prepared slot: crossed out like the sheet */
+/* Spell rows: the name only takes its own width so the action-cost glyph
+   sits right after it (like the sheet); the Defense column pushes the rest right. */
+.vibe-party-hub .ph-spell-row .ph-action-name {
+  flex: 0 1 auto;
+}
+
+.vibe-party-hub .ph-spell-row.ph-used .ph-inv-name {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
+.vibe-party-hub .ph-spell-row.ph-used .ph-icon img {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+/* Empty prepared spell slot (sheet's "Empty Slot" row) */
+.vibe-party-hub .ph-empty-icon {
+  border-style: dashed;
+  opacity: 0.5;
+}
+
+.vibe-party-hub .ph-spell-empty .ph-inv-name {
+  font-style: italic;
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Status row: recovery/dying/wounded/rest/dailies (left) | Speeds (right),
+   framed by plain dividers. */
+.vibe-party-hub .ph-status-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: center;
+}
+
+/* Each half is a size container: its contents scale with the half's width
+   (cqi units) so they shrink instead of overflowing into the other half. */
+.vibe-party-hub .ph-status-left,
+.vibe-party-hub .ph-status-row .ph-speeds {
+  min-width: 0;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.vibe-party-hub .ph-status-row .ph-recovery {
+  font-size: clamp(0.4rem, 4.4cqi, 0.8rem);
+  gap: 0.5em;
+  margin-top: 0;
+}
+
+.vibe-party-hub .ph-status-row .ph-recovery .ph-roll-icon {
+  font-size: 1.3em;
+}
+
+.vibe-party-hub .ph-status-row .ph-condition-label {
+  font-size: 0.75em;
+}
+
+.vibe-party-hub .ph-status-row .ph-condition-pips .ph-pips {
+  font-size: 1em;
+  gap: 0.15em;
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-status-row .ph-recovery-buttons {
+  gap: 0.55em;
+}
+
+.vibe-party-hub .ph-status-row .ph-speed {
+  font-size: clamp(0.45rem, 5.2cqi, 0.8rem);
+}
+
+.vibe-party-hub .ph-status-row .ph-speed .ph-sidebar-label {
+  font-size: 0.7em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-status-row .ph-speed-value {
+  font-size: 1em;
+}
+
+.vibe-party-hub .ph-status-row .ph-speed-value i {
+  font-size: 0.85em;
+}
+
+.vibe-party-hub .ph-status-row .ph-speed-unit {
+  font-size: 0.75em;
+}
+
+/* IWR: three equal columns over the full width, always shown. */
+.vibe-party-hub .ph-iwr {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.vibe-party-hub .ph-iwr-group + .ph-iwr-group {
+  border-left: 1px solid rgba(128, 128, 128, 0.35);
+  padding-left: 0.6rem;
+}
+
+.vibe-party-hub .ph-iwr-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.vibe-party-hub .ph-iwr-tags {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  /* Fixed ~3 rows of tags (same on both sides), then it scrolls
+     (auto-scroll in PartyHubTool._autoScroll) */
+  height: 2.6rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* Same tag shape as the senses; colour per IWR kind. */
+.vibe-party-hub .ph-iwr-tag {
+  padding: 0 0.2rem;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  border-radius: 2px;
+  background: var(--color-pf-secondary, #171f69);
+  color: #fff;
+  font-size: 0.5rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 0.75rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vibe-party-hub .ph-iwr-group[data-iwr="weaknesses"] .ph-iwr-tag {
+  background: var(--color-bg-trait, #5e0000);
+}
+
+.vibe-party-hub .ph-iwr-group[data-iwr="resistances"] .ph-iwr-tag {
+  background: #1e5a2c;
+}
+
+.vibe-party-hub .ph-iwr-none {
+  opacity: 0.6;
+}
+
+/* Port of the character tab's speeds row: label above, value below. */
+.vibe-party-hub .ph-speeds {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+}
+
+.vibe-party-hub .ph-speed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0 0.15rem;
+}
+
+.vibe-party-hub .ph-speed + .ph-speed {
+  border-left: 1px solid rgba(128, 128, 128, 0.35);
+}
+
+.vibe-party-hub .ph-speed-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.15rem;
+  font-weight: bold;
+  font-size: var(--font-size-13, 0.8rem);
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-speed-value i {
+  font-size: var(--font-size-11, 0.7rem);
+}
+
+.vibe-party-hub .ph-speed-unit {
+  font-size: var(--font-size-10);
+  font-weight: normal;
+}
+
+.vibe-party-hub .ph-speed-empty {
+  opacity: 0.6;
+  font-weight: normal;
+}
+
+/* Spells: Defense + Range columns (sheet's spell-collection.hbs). Fixed
+   widths so the group header labels line up with the rows below. */
+.vibe-party-hub .ph-spell-cols {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.vibe-party-hub .ph-spell-col {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-size: var(--font-size-11, 0.7rem);
+}
+
+.vibe-party-hub .ph-spell-cols .ph-spell-col {
+  font-size: var(--font-size-10);
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+.vibe-party-hub .ph-spell-col-defense {
+  width: 4.4rem;
+}
+
+.vibe-party-hub .ph-spell-col-range {
+  width: 3.8rem;
+}
+
+.vibe-party-hub .ph-spell-row .ph-spell-col-defense {
+  margin-left: auto;
+}
+
+.vibe-party-hub .ph-spell-col-range .ph-frequency {
+  justify-content: center;
+}
+
+.vibe-party-hub .ph-spell-col-ctrls {
+  flex: none;
+  width: 4.6rem;
+  display: inline-flex;
+  align-items: center;
+  /* Cast first, +/- after it: left-aligned so Cast lines up on every row */
+  justify-content: flex-start;
+  gap: 0.25rem;
 }

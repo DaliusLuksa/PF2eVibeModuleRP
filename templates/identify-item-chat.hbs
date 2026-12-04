@@ -1,0 +1,26 @@
+<div class="pf2e chat-card identify-item">
+    <header class="card-header flexrow">
+        <img src="{{item.img}}" />
+        <h3>{{localize "pf2e-vibemodulerp.identifyItem.chat.title"}}</h3>
+    </header>
+    <div class="card-content">
+        <p><strong>{{item.name}}</strong></p>
+        <ul>
+            {{#each attempts}}
+            <li>{{name}} — {{#if error}}<em>{{localize "pf2e-vibemodulerp.identifyItem.chat.error"}}</em>{{else if success}}<strong>{{localize "pf2e-vibemodulerp.identifyItem.chat.succeeded"}}</strong>{{else}}{{localize "pf2e-vibemodulerp.identifyItem.chat.failed"}}{{/if}}
+                {{#if gm}}
+                <div data-visibility="gm" class="ii-gm-detail">
+                    <span class="ii-gm-degree ii-{{gm.outcome}}">{{#if gm.critical}}<strong>{{gm.degree}}</strong>{{else}}{{gm.degree}}{{/if}}</span>
+                    · {{gm.skill}} · {{localize "pf2e-vibemodulerp.identifyItem.chat.rolled" total=gm.total die=gm.die dc=gm.dc}}
+                </div>
+                {{/if}}
+            </li>
+            {{/each}}
+        </ul>
+        <hr />
+        <p>{{#if winner}}{{localize "pf2e-vibemodulerp.identifyItem.chat.identifiedBy" name=winner}}{{else}}{{localize "pf2e-vibemodulerp.identifyItem.chat.nobody"}}{{/if}}</p>
+        {{#if minutes}}
+        <p><em>{{localize "pf2e-vibemodulerp.identifyItem.chat.time" minutes=minutes}}</em></p>
+        {{/if}}
+    </div>
+</div>

@@ -1,0 +1,78 @@
+<section class="vibe-identify-item-body">
+    <div class="ii-slot {{#if hasItem}}ii-filled{{/if}}">
+        {{#if hasItem}}
+        <a class="ii-item-img" data-action="postItem" data-tooltip="{{localize 'pf2e-vibemodulerp.identifyItem.window.postItem'}}">
+            <img src="{{item.img}}" width="40" height="40" alt="" />
+        </a>
+        <div class="ii-item-names">
+            <span class="ii-item-name">{{item.name}}</span>
+            <span class="ii-item-real">{{item.realName}} · {{item.owner}}</span>
+        </div>
+        <button type="button" class="ii-clear" data-action="clearItem" data-tooltip="{{localize 'pf2e-vibemodulerp.identifyItem.window.clear'}}" {{#if busy}}disabled{{/if}}>
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+        {{else}}
+        <i class="fa-regular fa-circle-question ii-slot-icon"></i>
+        <span class="ii-slot-hint">{{localize "pf2e-vibemodulerp.identifyItem.window.dropHint"}}</span>
+        {{/if}}
+    </div>
+
+    <div class="ii-pick">
+        <select name="candidate" {{#if busy}}disabled{{/if}}>
+            <option value="">{{#if candidates.length}}{{localize "pf2e-vibemodulerp.identifyItem.window.pick"}}{{else}}{{localize "pf2e-vibemodulerp.identifyItem.window.noCandidates"}}{{/if}}</option>
+            {{#each candidates}}
+            <option value="{{uuid}}">{{label}}</option>
+            {{/each}}
+        </select>
+    </div>
+
+    {{#if hasItem}}
+    <section class="ii-dcs">
+        <h3>{{dcTitle}}</h3>
+        <dl>
+            {{#each rows}}
+            <dt>{{label}}</dt>
+            <dd>{{dc}}</dd>
+            {{/each}}
+        </dl>
+    </section>
+
+    <div class="ii-field">
+        <label>{{localize "PF2E.identification.Difficulty"}}</label>
+        <select name="adjustment" {{#if busy}}disabled{{/if}}>
+            {{#each adjustments}}
+            <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+            {{/each}}
+        </select>
+    </div>
+
+    <section class="ii-participants">
+        <h3>{{localize "pf2e-vibemodulerp.identifyItem.window.participants"}}</h3>
+        {{#each participants}}
+        <label class="ii-participant {{#unless checked}}ii-off{{/unless}}">
+            <input type="checkbox" data-participant="{{id}}" {{#if checked}}checked{{/if}} {{#if @root.busy}}disabled{{/if}} />
+            <img src="{{img}}" width="24" height="24" alt="" />
+            <span class="ii-p-name">{{name}}</span>
+            {{#if untrained}}<i class="fa-solid fa-circle-exclamation ii-untrained" data-tooltip="{{localize 'pf2e-vibemodulerp.identifyItem.window.untrained'}}"></i>{{/if}}
+            <span class="ii-p-skill">{{skill}}</span>
+        </label>
+        {{else}}
+        <p class="ii-empty">{{localize "pf2e-vibemodulerp.identifyItem.window.noParty"}}</p>
+        {{/each}}
+    </section>
+
+    <label class="ii-skip">
+        <input type="checkbox" name="skipTime" {{#if skipTime}}checked{{/if}} {{#if busy}}disabled{{/if}} />
+        {{localize "pf2e-vibemodulerp.identifyItem.window.skipTime"}}
+    </label>
+    {{/if}}
+
+    <footer class="ii-footer">
+        <button type="button" data-action="start" {{#unless hasItem}}disabled{{/unless}} {{#unless anyChecked}}disabled{{/unless}} {{#if busy}}disabled{{/if}}>
+            {{#if busy}}<i class="fa-solid fa-spinner fa-spin"></i> {{localize "pf2e-vibemodulerp.identifyItem.window.running"}}{{else}}<i class="fa-regular fa-circle-question"></i> {{localize "pf2e-vibemodulerp.identifyItem.window.start"}}{{/if}}
+        </button>
+        <button type="button" data-action="cancel" {{#if busy}}disabled{{/if}}>
+            <i class="fa-solid fa-xmark"></i> {{localize "pf2e-vibemodulerp.identifyItem.window.cancel"}}
+        </button>
+    </footer>
+</section>

@@ -1,7 +1,7 @@
 {
   "id": "pf2e-vibemodulerp",
   "title": "PF2e VibeModuleRP",
-  "version": "1.35.0",
+  "version": "1.42.5",
   "compatibility": {
     "minimum": "12",
     "verified": "14.371"
@@ -62,17 +62,17 @@
       "private": false
     },
     {
-      "label": "Monk Flurry Macro",
-      "name": "monk-flurry-macro",
-      "path": "packs/monk-flurry-macro.db",
-      "type": "Macro",
+      "label": "VibeModuleRP Spell Effects",
+      "name": "vibe-spell-effects",
+      "path": "packs/vibe-spell-effects.db",
+      "type": "Item",
       "system": "pf2e",
       "private": false
     },
     {
-      "label": "Treat Wounds Macro",
-      "name": "treat-wounds-macro",
-      "path": "packs/treat-wounds-macro.db",
+      "label": "VibeModuleRP Macros",
+      "name": "vibe-macros",
+      "path": "packs/vibe-macros.db",
       "type": "Macro",
       "system": "pf2e",
       "private": false
@@ -94,7 +94,10 @@
     "styles/ranger-hub.css",
     "styles/ranger-flurry.css",
     "styles/quick-actions.css",
-    "styles/party-hub.css"
+    "styles/party-hub.css",
+    "styles/loot-distributor.css",
+    "styles/identify-item.css",
+    "styles/recall-knowledge.css"
   ],
   "languages": [
     {

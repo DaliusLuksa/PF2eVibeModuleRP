@@ -17,7 +17,246 @@
     {{/if}}
 </div>
 {{/inline}}
+{{!-- Inventory row — port of the sheet's item-line.hbs (recursive for container contents) --}}
+{{#*inline "phInvRow"}}
+<li class="ph-inv-item{{#if row.isContainer}} ph-inv-container{{/if}}" data-ph-inv-item="{{row.id}}">
+    <div class="ph-inv-line">
+        <a class="ph-icon ph-inv-icon" data-ph-inv-chat data-tooltip="{{@root.i18n 'toChat'}}">
+            <img src="{{row.img}}" alt="" width="28" height="28">
+            <i class="fa-solid fa-message"></i>
+        </a>
+        {{#if row.isContainer}}
+        <a class="ph-inv-ctl" data-ph-container data-tooltip="{{@root.labels.openContainer}}"><i class="fa-solid fa-box{{#unless row.collapsed}}-open{{/unless}} fa-fw"></i></a>
+        {{/if}}
+        <a class="ph-action-name ph-inv-name rarity-{{row.rarity}}" data-ph-inv-sheet>{{row.name}}{{#if row.uses}} <span class="ph-inv-uses">({{row.uses}})</span>{{/if}}{{#if row.temporary}} <i class="fa-solid fa-stopwatch" data-tooltip="{{@root.labels.temporary}}"></i>{{/if}}</a>
+        <span class="ph-inv-qty">
+            {{#if (and canWrite row.canEditQuantity)}}<a class="ph-inv-ctl" data-ph-qty="dec" data-tooltip="{{@root.labels.qtyDecrease}}">&ndash;</a>{{/if}}
+            <span>{{row.quantity}}</span>
+            {{#if (and canWrite row.canEditQuantity)}}<a class="ph-inv-ctl" data-ph-qty="inc" data-tooltip="{{@root.labels.qtyIncrease}}">+</a>{{/if}}
+        </span>
+        <span class="ph-inv-bulk">{{row.bulk}}</span>
+        <span class="ph-inv-controls">
+            {{#if row.investable}}
+            <a class="ph-inv-ctl ph-invested{{#if row.invested}} active{{/if}}" {{#if canWrite}}data-ph-invest{{/if}} data-tooltip="{{@root.labels.invested}}"><i class="fa-solid fa-gem fa-fw"></i></a>
+            {{/if}}
+            <a class="ph-inv-ctl ph-carry{{#if row.equipped}} active{{/if}}" {{#if canWrite}}data-ph-carry{{/if}} data-tooltip="{{@root.labels.carryMenu}}">
+                {{#if row.carryIcon.hand}}<span class="fa-stack fa-fw fa-2xs"><i class="fa-solid fa-hand-back-fist fa-stack-2x"></i><i class="fa-solid fa-{{row.carryIcon.hands}} fa-inverse fa-stack-1x"></i></span>{{else}}<i class="{{row.carryIcon.icon}} fa-fw"></i>{{/if}}
+            </a>
+            {{#if (and canWrite row.consumable)}}
+            <button type="button" class="ph-use ph-inv-use" data-ph-consume>{{@root.i18n 'use'}}</button>
+            {{/if}}
+        </span>
+    </div>
+    {{#if row.capacity}}
+    <div class="ph-inv-capacity{{#if row.capacity.over}} over{{/if}}">
+        <span class="ph-inv-capacity-bar" style="width: {{row.capacity.pct}}%"></span>
+        <span class="ph-inv-capacity-label">{{@root.labels.capacity}}: {{row.capacity.value}} / {{row.capacity.max}}</span>
+    </div>
+    {{/if}}
+    {{#if row.contents.length}}
+    <ul class="ph-inv-list ph-inv-contents">
+        {{#each row.contents as |child|}}
+        {{> phInvRow row=child canWrite=../canWrite}}
+        {{/each}}
+    </ul>
+    {{/if}}
+</li>
+{{/inline}}
+{{!-- Spells tab — port of the sheet's spellcasting tab (entries, ranks, slots, Cast) --}}
+{{#*inline "phSpells"}}
+<div class="ph-divider">
+    <span class="ph-flourish"></span>
+    <span class="ph-line"></span>
+    <span class="ph-divider-title">{{@root.i18n 'tabSpells'}}</span>
+    <span class="ph-line"></span>
+    <span class="ph-flourish ph-mirror"></span>
+</div>
+{{#each col.spells as |entry|}}
+<div class="ph-spell-entry" data-ph-spell-entry="{{entry.id}}">
+    <div class="ph-spell-entry-head">
+        <span class="ph-spell-entry-name">{{entry.name}}</span>
+        <span class="ph-rank" data-rank="{{entry.rank}}">{{entry.rankLabel}}</span>
+    </div>
+    <div class="ph-spell-stats">
+        {{#if entry.dc}}<span class="ph-spell-dc">{{@root.labels.spellDc}} <strong>{{entry.dc}}</strong></span>{{/if}}
+        {{#if entry.statSlug}}<a class="ph-spell-attack" data-ph-spell-attack="{{entry.statSlug}}" data-tooltip="{{entry.tradition}}"><i class="fa-solid fa-dice-d20"></i> <strong>{{entry.mod}}</strong></a>{{/if}}
+        {{#if entry.focusPips}}
+        <span class="ph-focus{{#if entry.canWrite}} ph-editable{{/if}}" data-ph-focus data-tooltip="{{@root.labels.focusPool}}">
+            <span class="ph-condition-label">{{@root.labels.focusPool}}</span>
+            <span class="ph-pips">{{#each entry.focusPips as |on|}}<i class="{{#if on}}fa-solid fa-circle-dot{{else}}fa-regular fa-circle{{/if}}"></i>{{/each}}</span>
+        </span>
+        {{/if}}
+    </div>
+    {{#each entry.groups as |group|}}
+    {{!-- Rank label with its slots right next to it (sheet's header-row) --}}
+    <div class="ph-inv-header ph-spell-group-head">
+        <span class="ph-spell-group-label">{{group.label}}</span>
+        {{#if group.infinite}}
+        <span class="ph-spell-slots"><span class="ph-slot-infinity">&infin;</span> / <span class="ph-slot-infinity">&infin;</span></span>
+        {{else if group.slots}}
+        <span class="ph-spell-slots">
+            {{#if group.slots.hasValue}}<input type="number" min="0" step="1" value="{{group.slots.value}}" data-ph-slot="{{group.slots.number}}" data-field="value" data-tooltip="{{@root.labels.slotsRemaining}}" {{#unless entry.canWrite}}disabled{{/unless}}> / {{/if}}<input type="number" min="0" step="1" value="{{group.slots.max}}" data-ph-slot="{{group.slots.number}}" data-field="max" data-tooltip="{{@root.labels.slotsMax}}" {{#unless entry.canWrite}}disabled{{/unless}}>
+        </span>
+        {{/if}}
+        {{!-- Column headers (sheet's header-row): Defense + Range (Uses for innate) --}}
+        <span class="ph-spell-cols">
+            <span class="ph-spell-col ph-spell-col-defense">{{@root.labels.spellDefense}}</span>
+            <span class="ph-spell-col ph-spell-col-range">{{#if entry.isInnate}}{{@root.labels.spellUses}}{{else}}{{@root.labels.spellRange}}{{/if}}</span>
+            <span class="ph-spell-col-ctrls"></span>
+        </span>
+    </div>
+    <ul class="ph-inv-list ph-spell-list">
+        {{#each group.rows as |row|}}
+        {{#if row.empty}}
+        <li class="ph-inv-item ph-spell-row ph-spell-empty">
+            <div class="ph-inv-line">
+                <span class="ph-icon ph-inv-icon ph-empty-icon"></span>
+                <span class="ph-action-name ph-inv-name">{{@root.i18n 'emptySlot'}}</span>
+            </div>
+        </li>
+        {{else}}
+        <li class="ph-inv-item ph-spell-row{{#if row.expended}} ph-used{{/if}}" data-ph-spell="{{row.spellId}}" data-cast-rank="{{row.castRank}}" data-group-id="{{group.id}}" {{#if row.hasSlot}}data-slot-id="{{row.slotId}}"{{/if}} data-expended="{{#if row.expended}}true{{else}}false{{/if}}">
+            <div class="ph-inv-line">
+                <a class="ph-icon ph-inv-icon" data-ph-spell-chat data-tooltip="{{@root.i18n 'toChat'}}">
+                    <img src="{{row.img}}" alt="" width="28" height="28">
+                    <i class="fa-solid fa-message"></i>
+                </a>
+                <a class="ph-action-name ph-inv-name" data-ph-spell-sheet>{{row.name}}</a>
+                {{#if row.glyphIcon}}<img class="ph-spell-glyph" src="{{row.glyphIcon}}" alt="{{row.glyph}}" width="14" height="14">{{else if row.timeText}}<span class="ph-spell-time">{{row.timeText}}</span>{{/if}}
+                <span class="ph-spell-col ph-spell-col-defense"{{#if row.defense}} data-tooltip="{{row.defense}}"{{/if}}>{{row.defense}}</span>
+                <span class="ph-spell-col ph-spell-col-range"{{#if row.range}} data-tooltip="{{row.range}}"{{/if}}>
+                    {{#if entry.isInnate}}
+                    {{#if row.uses}}
+                    <span class="ph-frequency" data-tooltip="{{@root.labels.spellUses}}">
+                        <input type="number" min="0" max="{{row.uses.max}}" step="1" value="{{row.uses.value}}" data-ph-innate-uses {{#unless entry.canWrite}}disabled{{/unless}}>
+                        <span>/ {{row.uses.max}}</span>
+                    </span>
+                    {{else}}
+                    <span class="ph-slot-infinity">&infin;</span>
+                    {{/if}}
+                    {{else}}
+                    {{row.range}}
+                    {{/if}}
+                </span>
+                <span class="ph-spell-col-ctrls">
+                    {{#if entry.canWrite}}
+                    <button type="button" class="ph-use" data-ph-cast>{{@root.labels.cast}}</button>
+                    {{#if row.canExpend}}
+                    <a class="ph-toggle" data-ph-expend data-tooltip="{{#if row.expended}}{{@root.labels.restoreSpell}}{{else}}{{@root.labels.expendSpell}}{{/if}}"><i class="fa-solid fa-fw fa-{{#if row.expended}}plus{{else}}minus{{/if}}-square"></i></a>
+                    {{/if}}
+                    {{/if}}
+                </span>
+            </div>
+        </li>
+        {{/if}}
+        {{/each}}
+    </ul>
+    {{/each}}
+</div>
+{{else}}
+<p class="ph-none">{{@root.i18n 'noSpells'}}</p>
+{{/each}}
+{{/inline}}
+{{!-- Inventory tab — port of the sheet's inventory tab (coinage, sections, Bulk) --}}
+{{#*inline "phInventory"}}
+<div class="ph-divider">
+    <span class="ph-flourish"></span>
+    <span class="ph-line"></span>
+    <span class="ph-divider-title">{{@root.i18n 'tabInventory'}}</span>
+    <span class="ph-line"></span>
+    <span class="ph-flourish ph-mirror"></span>
+</div>
+{{#if inv}}
+<div class="ph-inv-summary">
+    <span class="ph-coins">
+        {{#each inv.coins as |coin|}}
+        <span class="ph-coin" data-tooltip="{{coin.label}}"><img src="{{coin.img}}" alt="{{coin.unit}}" width="18" height="18"> {{coin.value}}</span>
+        {{/each}}
+    </span>
+    {{#if col.canWrite}}
+    <button type="button" class="ph-coins-btn" data-ph-coins-open data-tooltip="{{@root.labels.addCoins}} / {{@root.labels.removeCoins}}"><i class="fa-solid fa-plus"></i></button>
+    {{/if}}
+</div>
+<div class="ph-inv-bulk-row">
+    {{#with inv.bulk as |bulk|}}
+    <div class="ph-inv-encumbrance{{#if bulk.encumbered}} encumbered{{/if}}{{#if bulk.overMax}} over{{/if}}">
+        <span class="ph-inv-enc-bar" style="width: {{bulk.pct}}%"></span>
+        <span class="ph-inv-enc-label">{{@root.labels.bulk}}: {{bulk.value}} · {{@root.labels.encumbered}}: {{bulk.encumberedAfter}} · {{@root.labels.bulkMax}}: {{bulk.max}}</span>
+    </div>
+    {{/with}}
+    {{#if inv.invested}}
+    <span class="ph-inv-invested{{#if inv.invested.over}} over{{/if}}" data-tooltip="{{@root.labels.invested}}"><i class="fa-solid fa-gem"></i> {{inv.invested.value}} / {{inv.invested.max}}</span>
+    {{/if}}
+</div>
+{{#each inv.sections as |section|}}
+<div class="ph-inv-header">
+    <span class="ph-inv-header-name">{{section.label}}</span>
+    <span class="ph-inv-qty">{{@root.labels.quantity}}</span>
+    <span class="ph-inv-bulk">{{@root.labels.bulk}}</span>
+    <span class="ph-inv-controls"></span>
+</div>
+<ul class="ph-inv-list">
+    {{#each section.items as |row|}}
+    {{> phInvRow row=row canWrite=../../col.canWrite}}
+    {{/each}}
+</ul>
+{{else}}
+<p class="ph-none">{{@root.i18n 'noItems'}}</p>
+{{/each}}
+{{/if}}
+{{/inline}}
 <section class="vibe-party-hub">
+    {{#if settingsView}}
+    {{!-- Settings view: shown in place of the columns (header gear toggles it) --}}
+    <form class="ph-settings" autocomplete="off">
+        <div class="ph-settings-body">
+            <fieldset class="ph-settings-group">
+                <legend>{{@root.i18n 'assignTitle'}}</legend>
+                {{#each settings.sides as |side|}}
+                <div class="form-group">
+                    <label>{{side.label}}</label>
+                    <select name="{{side.key}}">
+                        <option value="">{{@root.i18n 'none'}}</option>
+                        {{#each side.options as |opt|}}
+                        <option value="{{opt.id}}" {{#if opt.selected}}selected{{/if}}>{{opt.name}}</option>
+                        {{/each}}
+                    </select>
+                </div>
+                {{/each}}
+            </fieldset>
+
+            <fieldset class="ph-settings-group">
+                <legend>{{@root.i18n 'settings.hpBar'}}</legend>
+                <p class="hint">{{@root.i18n 'settings.hpBarHint'}}</p>
+                <div class="form-group">
+                    <label><span class="ph-swatch ph-mid"></span>{{@root.i18n 'settings.hpMid'}}</label>
+                    <div class="form-fields">
+                        <input type="number" name="hpMid" min="1" max="100" step="1" value="{{settings.hp.mid}}">
+                        <span class="ph-unit">%</span>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label><span class="ph-swatch ph-low"></span>{{@root.i18n 'settings.hpLow'}}</label>
+                    <div class="form-fields">
+                        <input type="number" name="hpLow" min="0" max="99" step="1" value="{{settings.hp.low}}">
+                        <span class="ph-unit">%</span>
+                    </div>
+                </div>
+                <div class="ph-hp-legend">
+                    <span class="ph-legend-item"><span class="ph-swatch ph-high"></span><span data-range="high"></span></span>
+                    <span class="ph-legend-item"><span class="ph-swatch ph-mid"></span><span data-range="mid"></span></span>
+                    <span class="ph-legend-item"><span class="ph-swatch ph-low"></span><span data-range="low"></span></span>
+                    <span class="ph-legend-error">{{@root.i18n 'settings.thresholdInvalid'}}</span>
+                </div>
+                <button type="button" class="ph-reset" data-ph-hp-reset><i class="fa-solid fa-rotate-left"></i> {{@root.i18n 'settings.resetDefaults'}}</button>
+            </fieldset>
+        </div>
+        <footer class="ph-settings-footer">
+            <button type="button" data-ph-settings-back><i class="fa-solid fa-arrow-left"></i> {{@root.i18n 'settings.back'}}</button>
+            <button type="button" data-ph-settings-save><i class="fa-solid fa-check"></i> {{@root.i18n 'save'}}</button>
+        </footer>
+    </form>
+    {{else}}
     <div class="ph-columns">
         {{#each columns as |col|}}
         {{#if col.empty}}
@@ -26,10 +265,66 @@
             <button type="button" data-ph-assign><i class="fa-solid fa-gear"></i> {{@root.i18n 'assignTitle'}}</button>
         </div>
         {{else}}
-        <div class="ph-column" data-actor-id="{{col.actorId}}">
+        <div class="ph-column{{#unless col.panel}} ph-grid{{/unless}}" data-actor-id="{{col.actorId}}" data-side="{{col.side}}">
+            {{#if col.panel}}
+            {{!-- Column panel: replaces ONLY this character's side --}}
+            <div class="ph-panel" data-ph-panel>
+                {{#if col.panel.rest}}
+                {{!-- Rest: centered portrait, name, prompt and buttons (user preference) --}}
+                <div class="ph-rest-body">
+                    <img class="ph-portrait" src="{{col.img}}" alt="{{col.name}}" width="96" height="96">
+                    <h3 class="ph-name">{{col.name}}</h3>
+                    <p><i class="fa-solid fa-bed"></i> {{col.panel.prompt}}</p>
+                    <footer class="ph-settings-footer">
+                        <button type="button" data-ph-panel-back><i class="fa-solid fa-xmark"></i> {{@root.i18n 'rest.no'}}</button>
+                        <button type="button" data-ph-rest-yes><i class="fa-solid fa-check"></i> {{@root.i18n 'rest.yes'}}</button>
+                    </footer>
+                </div>
+                {{else if col.panel.coins}}
+                <div class="ph-panel-head">
+                    <img class="ph-panel-portrait" src="{{col.img}}" alt="{{col.name}}" width="48" height="48">
+                    <div>
+                        <h3 class="ph-name">{{col.name}}</h3>
+                        <span class="ph-panel-title">{{col.panel.title}}</span>
+                    </div>
+                </div>
+                <form class="ph-coins-form ph-panel-body" autocomplete="off">
+                    <div class="ph-coin-mode">
+                        <button type="button" class="ph-tab{{#if col.panel.add}} active{{/if}}" data-ph-coin-mode="add"><i class="fa-solid fa-plus"></i> {{col.panel.addLabel}}</button>
+                        <button type="button" class="ph-tab{{#unless col.panel.add}} active{{/unless}}" data-ph-coin-mode="remove"><i class="fa-solid fa-minus"></i> {{col.panel.removeLabel}}</button>
+                    </div>
+                    <div class="ph-coin-grid">
+                        {{#each col.panel.denominations as |d|}}
+                        <label class="ph-coin-label" for="ph-coin-{{col.side}}-{{d.key}}"><img src="{{d.img}}" alt="" width="18" height="18"> {{d.label}}</label>
+                        {{/each}}
+                        {{#each col.panel.denominations as |d|}}
+                        <input id="ph-coin-{{col.side}}-{{d.key}}" type="number" min="0" step="1" placeholder="0" value="{{d.value}}" data-ph-coin="{{d.key}}">
+                        {{/each}}
+                    </div>
+                    {{#if col.panel.add}}
+                    <label class="ph-coin-check"><input type="checkbox" data-ph-coin-flag="combineStacks" {{#if col.panel.combineStacks}}checked{{/if}}> {{col.panel.combineLabel}}</label>
+                    {{else}}
+                    <label class="ph-coin-check"><input type="checkbox" data-ph-coin-flag="removeByValue" {{#if col.panel.removeByValue}}checked{{/if}}> {{col.panel.byValueLabel}}</label>
+                    {{/if}}
+                    <footer class="ph-settings-footer">
+                        <button type="button" data-ph-panel-back><i class="fa-solid fa-arrow-left"></i> {{@root.i18n 'settings.back'}}</button>
+                        <button type="button" data-ph-coins-submit><i class="fa-solid fa-coins"></i> {{col.panel.title}}</button>
+                    </footer>
+                </form>
+                {{/if}}
+            </div>
+            {{else}}
             <div class="ph-header">
                 <img class="ph-portrait" src="{{col.img}}" alt="{{col.name}}" width="96" height="96">
                 <div class="ph-vitals">
+                    {{#with col.heroPoints as |res|}}
+                    <div class="ph-resource">
+                        <span class="ph-resource-label">{{res.label}}</span>
+                        <span class="ph-pips{{#if col.canWrite}} ph-editable{{/if}}" data-ph-resource="{{res.slug}}" data-tooltip="{{res.tooltip}}">
+                            {{#each res.pips as |filled|}}<i class="{{#if filled}}fa-solid {{res.icon}}{{else}}fa-regular fa-circle{{/if}}"></i>{{/each}}
+                        </span>
+                    </div>
+                    {{/with}}
                     <h3 class="ph-name">{{col.name}}</h3>
                     <div class="ph-hp-label">
                         <span>{{@root.i18n 'hp'}}</span>
@@ -42,60 +337,193 @@
                     </div>
                     <div class="ph-bar ph-temp-bar"><div style="width: {{col.hp.tempPct}}%"></div></div>
                 </div>
+                {{!-- Level + XP — port of the sheet header's .char-level (level display-only) --}}
+                <div class="ph-level-block">
+                    <div class="ph-level">
+                        <span class="ph-level-label">{{@root.labels.level}}</span>
+                        <span class="ph-level-value">{{col.level.value}}</span>
+                    </div>
+                    {{#with col.level.xp as |xp|}}
+                    <div class="ph-xp">
+                        <div class="ph-xp-input">
+                            <input type="text" value="{{xp.value}}" placeholder="0" data-ph-xp {{#unless col.canWrite}}disabled{{/unless}}>
+                            <span class="ph-xp-max">/ {{xp.max}}</span>
+                        </div>
+                        <progress value="{{xp.pct}}" max="100"></progress>
+                    </div>
+                    {{/with}}
+                </div>
             </div>
 
-            {{!-- ARMOR CLASS — port of the sheet sidebar block (sidebar.hbs) --}}
-            <div class="ph-divider">
+            {{!-- Status row: recovery/dying/wounded/rest/dailies (left, port of the sidebar's .hp-small) | Speeds (right, port of the character tab) --}}
+            <div class="ph-divider ph-divider-plain">
                 <span class="ph-flourish"></span>
-                <span class="ph-line"></span>
-                <span class="ph-divider-title">{{@root.labels.armorClass}}</span>
                 <span class="ph-line"></span>
                 <span class="ph-flourish ph-mirror"></span>
             </div>
-            <div class="ph-armor-class{{#unless col.defense.shield}} ph-no-shield{{/unless}}">
-                <div class="ph-ac">
-                    <span class="ph-ac-value">{{col.defense.ac}}</span>
-                    <span class="ph-sidebar-label">{{@root.labels.acShort}}</span>
-                </div>
-                {{#with col.defense.shield as |sh|}}
-                <div class="ph-shield-hp{{#if sh.broken}} ph-broken{{/if}}">
-                    <input type="text" value="{{sh.hp}}" placeholder="0" data-ph-shield-hp {{#unless sh.editable}}disabled{{/unless}}>
-                    <span class="ph-sidebar-label">{{@root.labels.shieldHp}}</span>
-                </div>
-                <div class="ph-shield-max-status">
-                    <div class="ph-max">
-                        <span class="ph-sidebar-label">{{@root.labels.shieldHpMax}}</span>
-                        <span class="ph-max-value">{{sh.max}}</span>
-                    </div>
-                    <div class="ph-status">
-                        {{#if sh.destroyed}}
-                        <span class="ph-sidebar-label">{{@root.labels.destroyed}}</span>
-                        <i class="fa-regular fa-circle-xmark"></i>
-                        {{else}}
-                        <span class="ph-sidebar-label">{{@root.labels.broken}}</span>
-                        <i class="fa-regular {{#if sh.broken}}fa-circle-xmark{{else}}fa-circle{{/if}}"></i>
+            <div class="ph-status-row">
+                <div class="ph-status-left">
+                {{#with col.recovery as |rec|}}
+                <div class="ph-recovery" data-ph-recovery-row>
+                    <a class="ph-roll-icon{{#unless rec.canRecover}} disabled{{/unless}}" data-ph-recovery-check data-tooltip="{{@root.labels.recoveryCheck}}"><i class="fa-solid fa-dice-d20"></i></a>
+                    <a class="ph-condition-pips{{#if col.canWrite}} ph-editable{{/if}}" data-ph-condition="dying">
+                        <span class="ph-condition-label">{{@root.labels.dying}}</span>
+                        <span class="ph-pips">{{#each rec.dyingPips as |cls|}}<i class="{{cls}}"></i>{{/each}}</span>
+                    </a>
+                    <a class="ph-condition-pips{{#if col.canWrite}} ph-editable{{/if}}" data-ph-condition="wounded">
+                        <span class="ph-condition-label">{{@root.labels.wounded}}</span>
+                        <span class="ph-pips">{{#each rec.woundedPips as |cls|}}<i class="{{cls}}"></i>{{/each}}</span>
+                    </a>
+                    <span class="ph-recovery-buttons">
+                        {{#if col.canWrite}}
+                        <a class="ph-roll-icon" data-ph-rest data-tooltip="{{@root.labels.rest}}"><i class="fa-solid fa-bed"></i></a>
                         {{/if}}
-                    </div>
+                        {{#with rec.dailies as |dly|}}
+                        <a class="ph-roll-icon{{#unless dly.canPrep}} disabled{{/unless}}" data-ph-dailies data-tooltip="{{dly.tooltip}}"><i class="fa-solid fa-mug-saucer"></i></a>
+                        {{/with}}
+                    </span>
                 </div>
-                <ul class="ph-shield-stats">
-                    <li data-tooltip="{{@root.labels.shieldAcBonus}}">
-                        <svg class="ph-shield-label" viewBox="0 0 11.9 14"><path d="M5.9 13.5c-.9-.4-1.9-1-2.7-1.6-.7-.5-1.3-1.1-1.9-1.7C.8 9.6.5 8.9.5 8.1v-6L6 .5l5.4 1.6v6c0 .7-.3 1.5-.8 2.1-.6.7-1.2 1.3-1.9 1.7-.9.6-1.8 1.2-2.8 1.6z"/><text x="6" y="8.5" font-family="Verdana" text-anchor="middle" font-size="5">{{@root.labels.acShort}}</text></svg>
-                        <span class="ph-stat-value">{{sh.ac}}</span>
-                    </li>
-                    <li data-tooltip="{{@root.labels.hardnessHint}}">
-                        <svg class="ph-shield-label" viewBox="0 0 11.9 14"><path d="M5.9 13.5c-.9-.4-1.9-1-2.7-1.6-.7-.5-1.3-1.1-1.9-1.7C.8 9.6.5 8.9.5 8.1v-6L6 .5l5.4 1.6v6c0 .7-.3 1.5-.8 2.1-.6.7-1.2 1.3-1.9 1.7-.9.6-1.8 1.2-2.8 1.6z"/><text x="6" y="8.5" font-family="Verdana" text-anchor="middle" font-size="5">{{@root.labels.hardness}}</text></svg>
-                        <span class="ph-stat-value">{{sh.hardness}}</span>
-                    </li>
-                    <li data-tooltip="{{@root.labels.btHint}}">
-                        <svg class="ph-shield-label" viewBox="0 0 11.9 14"><path d="M5.9 13.5c-.9-.4-1.9-1-2.7-1.6-.7-.5-1.3-1.1-1.9-1.7C.8 9.6.5 8.9.5 8.1v-6L6 .5l5.4 1.6v6c0 .7-.3 1.5-.8 2.1-.6.7-1.2 1.3-1.9 1.7-.9.6-1.8 1.2-2.8 1.6z"/><text x="6" y="8.5" font-family="Verdana" text-anchor="middle" font-size="5">{{@root.labels.btShort}}</text></svg>
-                        <span class="ph-stat-value">{{sh.brokenThreshold}}</span>
-                    </li>
-                </ul>
                 {{/with}}
-                <button type="button" class="ph-modifiers-btn" data-tooltip-html="{{col.defense.acModifiersHtml}}" data-tooltip-direction="DOWN">{{@root.labels.modifiers}}</button>
+                </div>
+                <ul class="ph-speeds">
+                    {{#each col.mobility.speeds as |speed|}}
+                    <li class="ph-speed" data-speed="{{speed.slug}}">
+                        <span class="ph-sidebar-label">{{speed.label}}</span>
+                        {{#if speed.value}}
+                        <span class="ph-speed-value" data-tooltip="{{speed.breakdown}}"><i class="fa-solid {{speed.icon}}"></i> {{speed.value}}<span class="ph-speed-unit">{{@root.labels.feet}}</span></span>
+                        {{else if speed.action}}
+                        <a class="ph-roll-icon ph-speed-value" data-ph-speed-action="{{speed.action}}" data-tooltip="{{speed.label}}"><i class="fa-solid fa-dice-d20"></i></a>
+                        {{else}}
+                        <span class="ph-speed-value ph-speed-empty">&mdash;</span>
+                        {{/if}}
+                    </li>
+                    {{/each}}
+                </ul>
+            </div>
+
+            {{!-- Defense: Perception + Initiative (left) | AC + shield (right) — ports of the sheet sidebar --}}
+            <div class="ph-divider ph-divider-plain">
+                <span class="ph-flourish"></span>
+                <span class="ph-line"></span>
+                <span class="ph-flourish ph-mirror"></span>
+            </div>
+            <div class="ph-defense">
+                <div class="ph-awareness" data-ph-awareness>
+                    {{#with col.awareness.perception as |per|}}
+                    <div class="ph-stat-row">
+                        <a class="ph-roll-icon" data-ph-perception="roll" data-tooltip="{{@root.labels.perceptionRoll}}"><i class="fa-solid fa-dice-d20"></i></a>
+                        <a class="ph-roll-icon" data-ph-perception="secret" data-tooltip="{{@root.labels.perceptionSecret}}"><i class="fa-solid fa-eye-slash"></i></a>
+                        <span class="ph-stat-name">{{@root.labels.perception}}</span>
+                        <span class="ph-stat-mod" data-tooltip-html="{{per.modifiersHtml}}" data-tooltip-direction="DOWN">{{per.mod}}</span>
+                        <span class="ph-rank" data-rank="{{per.rank}}">{{per.rankLabel}}</span>
+                    </div>
+                    {{#if per.senses.length}}
+                    <ul class="ph-senses">
+                        {{#each per.senses as |sense|}}
+                        <li class="ph-sense" data-slug="{{sense.slug}}">{{sense.label}}</li>
+                        {{/each}}
+                    </ul>
+                    {{/if}}
+                    {{/with}}
+                    {{#with col.awareness.initiative as |ini|}}
+                    <div class="ph-stat-row">
+                        <a class="ph-roll-icon{{#if ini.disabled}} disabled{{/if}}" data-ph-initiative data-tooltip="{{ini.tooltip}}"><i class="fa-solid fa-dice-d20"></i></a>
+                        <span class="ph-stat-name">{{@root.labels.initiative}}</span>
+                        <span class="ph-stat-mod" data-tooltip-html="{{ini.modifiersHtml}}" data-tooltip-direction="DOWN">{{ini.mod}}</span>
+                        <select class="ph-init-stat" data-ph-initiative-stat {{#unless ini.canWrite}}disabled{{/unless}}>
+                            {{#each ini.options as |opt|}}
+                            <option value="{{opt.value}}" {{#if opt.selected}}selected{{/if}}>{{opt.label}}</option>
+                            {{/each}}
+                        </select>
+                    </div>
+                    {{/with}}
+                </div>
+
+                <div class="ph-armor{{#unless col.defense.shield}} ph-no-shield{{/unless}}">
+                    <div class="ph-ac" data-tooltip-html="{{col.defense.acModifiersHtml}}" data-tooltip-direction="DOWN">
+                        <span class="ph-ac-value">{{col.defense.ac}}</span>
+                        <span class="ph-sidebar-label">{{@root.labels.acShort}}</span>
+                    </div>
+                    {{#with col.defense.shield as |sh|}}
+                    <div class="ph-shield{{#if sh.broken}} ph-broken{{/if}}{{#if sh.destroyed}} ph-destroyed{{/if}}">
+                        <div class="ph-hp-label">
+                            <span>{{@root.labels.shieldHp}}</span>
+                            <span class="ph-hp-value">
+                                <input type="text" value="{{sh.hp}}" placeholder="0" data-ph-shield-hp {{#unless sh.editable}}disabled{{/unless}}> / {{sh.max}}
+                            </span>
+                        </div>
+                        <div class="ph-bar ph-shield-bar"><div style="width: {{sh.pct}}%"></div></div>
+                        <div class="ph-shield-footer">
+                            <span class="ph-status">
+                                {{#if sh.destroyed}}
+                                <i class="fa-regular fa-circle-xmark"></i>
+                                <span class="ph-sidebar-label">{{@root.labels.destroyed}}</span>
+                                {{else}}
+                                <i class="fa-regular {{#if sh.broken}}fa-circle-xmark{{else}}fa-circle{{/if}}"></i>
+                                <span class="ph-sidebar-label">{{@root.labels.broken}}</span>
+                                {{/if}}
+                            </span>
+                            <ul class="ph-shield-stats">
+                                <li data-tooltip="{{@root.labels.shieldAcBonus}}">
+                                    <svg class="ph-shield-label" viewBox="0 0 11.9 14"><path d="M5.9 13.5c-.9-.4-1.9-1-2.7-1.6-.7-.5-1.3-1.1-1.9-1.7C.8 9.6.5 8.9.5 8.1v-6L6 .5l5.4 1.6v6c0 .7-.3 1.5-.8 2.1-.6.7-1.2 1.3-1.9 1.7-.9.6-1.8 1.2-2.8 1.6z"/><text x="6" y="8.5" font-family="Verdana" text-anchor="middle" font-size="5">{{@root.labels.acShort}}</text></svg>
+                                    <span class="ph-stat-value">{{sh.ac}}</span>
+                                </li>
+                                <li data-tooltip="{{@root.labels.hardnessHint}}">
+                                    <svg class="ph-shield-label" viewBox="0 0 11.9 14"><path d="M5.9 13.5c-.9-.4-1.9-1-2.7-1.6-.7-.5-1.3-1.1-1.9-1.7C.8 9.6.5 8.9.5 8.1v-6L6 .5l5.4 1.6v6c0 .7-.3 1.5-.8 2.1-.6.7-1.2 1.3-1.9 1.7-.9.6-1.8 1.2-2.8 1.6z"/><text x="6" y="8.5" font-family="Verdana" text-anchor="middle" font-size="5">{{@root.labels.hardness}}</text></svg>
+                                    <span class="ph-stat-value">{{sh.hardness}}</span>
+                                </li>
+                                <li data-tooltip="{{@root.labels.btHint}}">
+                                    <svg class="ph-shield-label" viewBox="0 0 11.9 14"><path d="M5.9 13.5c-.9-.4-1.9-1-2.7-1.6-.7-.5-1.3-1.1-1.9-1.7C.8 9.6.5 8.9.5 8.1v-6L6 .5l5.4 1.6v6c0 .7-.3 1.5-.8 2.1-.6.7-1.2 1.3-1.9 1.7-.9.6-1.8 1.2-2.8 1.6z"/><text x="6" y="8.5" font-family="Verdana" text-anchor="middle" font-size="5">{{@root.labels.btShort}}</text></svg>
+                                    <span class="ph-stat-value">{{sh.brokenThreshold}}</span>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                    {{/with}}
+                </div>
+            </div>
+
+            {{!-- IWR: Immunities | Weaknesses | Resistances (full width, always shown) --}}
+            <div class="ph-divider ph-divider-plain">
+                <span class="ph-flourish"></span>
+                <span class="ph-line"></span>
+                <span class="ph-flourish ph-mirror"></span>
+            </div>
+            <div class="ph-iwr">
+                {{#each col.mobility.iwr as |group|}}
+                <div class="ph-iwr-group" data-iwr="{{group.key}}">
+                    <span class="ph-sidebar-label">{{group.label}}</span>
+                    {{#if group.tags.length}}
+                    <ul class="ph-iwr-tags">
+                        {{#each group.tags as |tag|}}
+                        <li class="ph-iwr-tag" data-type="{{tag.type}}" data-tooltip="{{tag.label}}">{{tag.label}}</li>
+                        {{/each}}
+                    </ul>
+                    {{else}}
+                    <span class="ph-iwr-none">&mdash;</span>
+                    {{/if}}
+                </div>
+                {{/each}}
+            </div>
+            <div class="ph-divider ph-divider-plain">
+                <span class="ph-flourish"></span>
+                <span class="ph-line"></span>
+                <span class="ph-flourish ph-mirror"></span>
+            </div>
+
+            {{!-- Per-column tab buttons: everything ABOVE stays fixed, everything BELOW swaps --}}
+            <div class="ph-tabs">
+                {{#each col.tabs as |t|}}
+                <button type="button" class="ph-tab{{#if t.active}} active{{/if}}" data-ph-tab="{{t.id}}"><i class="{{t.icon}}"></i> {{t.label}}</button>
+                {{/each}}
             </div>
 
             <div class="ph-sections">
+                {{#if col.isInventory}}
+                {{> phInventory col=col inv=col.inventory}}
+                {{else if col.isSpells}}
+                {{> phSpells col=col}}
+                {{else}}
                 <div class="ph-divider">
                     <span class="ph-flourish"></span>
                     <span class="ph-line"></span>
@@ -196,9 +624,12 @@
                     {{/each}}
                 </ul>
                 {{/each}}
+                {{/if}}
             </div>
+            {{/if}}
         </div>
         {{/if}}
         {{/each}}
     </div>
+    {{/if}}
 </section>

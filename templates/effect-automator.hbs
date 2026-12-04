@@ -8,7 +8,7 @@
                 <div class="ea-rule-main">
                     <span class="ea-rule-name">{{this.effectName}}</span>
                     <span class="ea-rule-meta">
-                        {{@root.i18n 'triggerLabel'}} {{this.trigger}} · {{this.rollSummary}}{{#if this.removeOnTrigger}} · {{@root.i18n 'removeOnTrigger'}}{{/if}}
+                        {{@root.i18n 'triggerLabel'}} {{this.trigger}} · {{this.rollSummary}}{{#if this.removeOnTrigger}} · {{@root.i18n 'removeOnTrigger'}}{{/if}}{{#if this.replacePrevious}} · {{@root.i18n 'replacePrevious'}}{{/if}}{{#if this.expireAtCasterTurn}} · {{@root.i18n 'expireAtCasterTurn'}}{{/if}}
                     </span>
                     <span class="ea-rule-outcomes">{{@root.i18n 'outcomesLabel'}}: {{this.outcomes}}</span>
                 </div>
@@ -35,15 +35,16 @@
             </div>
         </div>
 
-        <div class="ea-row">
-            <div class="ea-field">
-                <label for="ea-trigger">{{@root.i18n 'trigger'}}</label>
-                <select id="ea-trigger" name="trigger">
-                    {{#each triggers}}
-                    <option value="{{this.value}}" {{#if (eq ../draft.trigger this.value)}}selected{{/if}}>{{this.label}}</option>
-                    {{/each}}
-                </select>
+        <div class="ea-field">
+            <label>{{@root.i18n 'trigger'}}</label>
+            <div class="ea-triggers">
+                {{#each triggers}}
+                <label class="ea-rad"><input type="checkbox" name="trigger" value="{{this.value}}" {{#if this.checked}}checked{{/if}}> {{this.label}}</label>
+                {{/each}}
             </div>
+        </div>
+
+        <div class="ea-row">
             <div class="ea-field">
                 <label for="ea-roll-type">{{@root.i18n 'rollType'}}</label>
                 <select id="ea-roll-type" name="rollType">
@@ -61,6 +62,11 @@
                 <label class="ea-rad"><input type="checkbox" name="useCasterDC" {{#if draft.roll.useCasterDC}}checked{{/if}}> {{@root.i18n 'casterDC'}}</label>
                 <label class="ea-rad"><input type="checkbox" name="removeOnTrigger" {{#if draft.removeOnTrigger}}checked{{/if}} {{#if @root.isOnApplied}}disabled{{/if}}> {{@root.i18n 'removeOnTrigger'}}</label>
             </div>
+        </div>
+
+        <div class="ea-triggers">
+            <label class="ea-rad" data-tooltip="{{@root.i18n 'replacePreviousHint'}}"><input type="checkbox" name="replacePrevious" {{#if draft.replacePrevious}}checked{{/if}}> {{@root.i18n 'replacePrevious'}}</label>
+            <label class="ea-rad" data-tooltip="{{@root.i18n 'expireAtCasterTurnHint'}}"><input type="checkbox" name="expireAtCasterTurn" {{#if draft.expireAtCasterTurn}}checked{{/if}}> {{@root.i18n 'expireAtCasterTurn'}}</label>
         </div>
 
         <div class="ea-field">
