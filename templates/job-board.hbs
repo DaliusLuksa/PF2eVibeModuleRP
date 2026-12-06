@@ -1,0 +1,139 @@
+<section>
+<div class="jb-root">
+{{#if settingsView}}
+  <form class="jb-settings jb-paper" autocomplete="off">
+    <h2 class="jb-heading">{{localize "pf2e-vibemodulerp.jobBoard.settings.title"}}</h2>
+
+    <div class="jb-set-grid">
+      <label for="jb-maxJobs">{{localize "pf2e-vibemodulerp.jobBoard.settings.maxJobs"}}</label>
+      <input id="jb-maxJobs" type="number" name="maxJobs" min="1" max="12" step="1" value="{{config.maxJobs}}">
+
+      <label>{{localize "pf2e-vibemodulerp.jobBoard.settings.levels"}}</label>
+      <span class="jb-range">
+        <input type="number" name="minLevel" min="0" max="20" step="1" value="{{config.minLevel}}" aria-label="{{localize 'pf2e-vibemodulerp.jobBoard.settings.min'}}">
+        <span>–</span>
+        <input type="number" name="maxLevel" min="0" max="20" step="1" value="{{config.maxLevel}}" aria-label="{{localize 'pf2e-vibemodulerp.jobBoard.settings.max'}}">
+      </span>
+
+      <label>{{localize "pf2e-vibemodulerp.jobBoard.settings.weights"}} <i class="fa-solid fa-circle-question jb-q" data-tooltip="{{localize 'pf2e-vibemodulerp.jobBoard.settings.weightsHint'}}"></i></label>
+      <span class="jb-weights">
+        <label>{{localize "pf2e-vibemodulerp.jobBoard.settings.weightLow"}}
+          <input type="number" name="weightLow" min="0" max="100" step="1" value="{{config.levelWeights.low}}">
+          <small>{{localize "pf2e-vibemodulerp.jobBoard.settings.tierLevels" range=tierRanges.low}}</small>
+        </label>
+        <label>{{localize "pf2e-vibemodulerp.jobBoard.settings.weightMid"}}
+          <input type="number" name="weightMid" min="0" max="100" step="1" value="{{config.levelWeights.mid}}">
+          <small>{{localize "pf2e-vibemodulerp.jobBoard.settings.tierLevels" range=tierRanges.mid}}</small>
+        </label>
+        <label>{{localize "pf2e-vibemodulerp.jobBoard.settings.weightHigh"}}
+          <input type="number" name="weightHigh" min="0" max="100" step="1" value="{{config.levelWeights.high}}">
+          <small>{{localize "pf2e-vibemodulerp.jobBoard.settings.tierLevels" range=tierRanges.high}}</small>
+        </label>
+      </span>
+
+      <label class="jb-days-row {{#if config.ignoreDays}}jb-dim{{/if}}">{{localize "pf2e-vibemodulerp.jobBoard.settings.days"}}</label>
+      <span class="jb-range jb-days-row {{#if config.ignoreDays}}jb-dim{{/if}}">
+        <input type="number" name="minDays" min="1" max="60" step="1" value="{{config.minDays}}" aria-label="{{localize 'pf2e-vibemodulerp.jobBoard.settings.min'}}" {{#if config.ignoreDays}}readonly tabindex="-1"{{/if}}>
+        <span>–</span>
+        <input type="number" name="maxDays" min="1" max="60" step="1" value="{{config.maxDays}}" aria-label="{{localize 'pf2e-vibemodulerp.jobBoard.settings.max'}}" {{#if config.ignoreDays}}readonly tabindex="-1"{{/if}}>
+      </span>
+
+      <label for="jb-refresh">{{localize "pf2e-vibemodulerp.jobBoard.settings.refreshLabel"}} <i class="fa-solid fa-circle-question jb-q" data-tooltip="{{localize 'pf2e-vibemodulerp.jobBoard.settings.refreshHint'}}"></i></label>
+      <select id="jb-refresh" name="refresh">
+        {{#each refreshOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+      </select>
+    </div>
+    {{#unless calendaria}}<p class="jb-hint">{{localize "pf2e-vibemodulerp.jobBoard.settings.noCalendaria"}}</p>{{/unless}}
+
+    <div class="jb-set-checks">
+      <label>
+        <input type="checkbox" name="lockDetails" {{#if config.lockDetails}}checked{{/if}}>
+        {{localize "pf2e-vibemodulerp.jobBoard.settings.lockDetails"}} <i class="fa-solid fa-circle-question jb-q" data-tooltip="{{localize 'pf2e-vibemodulerp.jobBoard.settings.lockDetailsHint'}}"></i>
+      </label>
+      <label>
+        <input type="checkbox" name="ignoreLimit" {{#if config.ignoreLimit}}checked{{/if}}>
+        {{localize "pf2e-vibemodulerp.jobBoard.settings.ignoreLimit"}} <i class="fa-solid fa-circle-question jb-q" data-tooltip="{{localize 'pf2e-vibemodulerp.jobBoard.settings.ignoreLimitHint'}}"></i>
+      </label>
+      <label>
+        <input type="checkbox" name="ignoreDays" {{#if config.ignoreDays}}checked{{/if}}>
+        {{localize "pf2e-vibemodulerp.jobBoard.settings.ignoreDays"}} <i class="fa-solid fa-circle-question jb-q" data-tooltip="{{localize 'pf2e-vibemodulerp.jobBoard.settings.ignoreDaysHint'}}"></i>
+      </label>
+    </div>
+
+    <div class="jb-token-row">
+      <button type="button" data-jb-create-actor><i class="fa-solid fa-chess-board"></i> {{localize "pf2e-vibemodulerp.jobBoard.settings.createActor"}}</button>
+      <i class="fa-solid fa-circle-question jb-q" data-tooltip="{{localize 'pf2e-vibemodulerp.jobBoard.settings.createActorHint'}}"></i>
+    </div>
+
+    <p class="jb-pool"><strong>{{localize "pf2e-vibemodulerp.jobBoard.settings.pool"}}</strong> {{poolText}}</p>
+
+    <div class="jb-buttons">
+      <button type="button" data-jb-back><i class="fa-solid fa-arrow-left"></i> {{localize "pf2e-vibemodulerp.jobBoard.settings.back"}}</button>
+      <button type="button" data-jb-reset data-tooltip="{{localize 'pf2e-vibemodulerp.jobBoard.settings.resetHint'}}"><i class="fa-solid fa-rotate"></i> {{localize "pf2e-vibemodulerp.jobBoard.settings.reset"}}</button>
+      <button type="button" data-jb-save><i class="fa-solid fa-floppy-disk"></i> {{localize "pf2e-vibemodulerp.jobBoard.settings.save"}}</button>
+    </div>
+  </form>
+{{else}}
+  <div class="jb-board">
+    {{#each jobs}}
+    <article class="jb-note jb-style-{{style}} {{#if closed}}jb-closed{{/if}}" data-job-id="{{id}}" tabindex="0" role="button" style="--jb-tilt: {{tilt}}deg">
+      <span class="jb-note-bg" aria-hidden="true"><span class="jb-note-paper"></span></span>
+      <span class="jb-pin jb-pin-{{#if seal}}nail{{else}}{{pin}}{{/if}}" aria-hidden="true"></span>
+      {{#if seal}}<span class="jb-seal" aria-hidden="true"></span>{{/if}}
+      <h3 class="jb-note-title">{{title}}</h3>
+      <p class="jb-note-text">{{text}}</p>
+      <div class="jb-tags">
+        <span class="jb-tag">{{skillLabel}}</span>
+        <span class="jb-tag">{{localize "pf2e-vibemodulerp.jobBoard.level" level=level}}</span>
+        <span class="jb-tag">{{daysLabel}}</span>
+      </div>
+      {{#if takenCount}}<div class="jb-taken-count">{{takenCount}}</div>{{/if}}
+      {{#if stamp}}<div class="jb-stamp">{{stamp}}</div>{{/if}}
+    </article>
+    {{/each}}
+    {{#if empty}}
+    <div class="jb-empty jb-paper">
+      <p>{{localize "pf2e-vibemodulerp.jobBoard.empty"}}</p>
+      {{#if isGM}}<button type="button" data-jb-post><i class="fa-solid fa-thumbtack"></i> {{localize "pf2e-vibemodulerp.jobBoard.post"}}</button>{{/if}}
+    </div>
+    {{/if}}
+  </div>
+
+  {{#if detail}}
+  <div class="jb-overlay">
+    <div class="jb-contract jb-paper" role="dialog" aria-label="{{detail.title}}">
+      <button type="button" class="jb-x" data-jb-close aria-label="{{localize 'pf2e-vibemodulerp.jobBoard.close'}}"><i class="fa-solid fa-xmark"></i></button>
+      <h2 class="jb-heading">{{detail.title}}</h2>
+      <p class="jb-story">{{detail.text}}</p>
+      {{#if detail.detail}}<p class="jb-story-detail">{{detail.detail}}</p>{{/if}}
+
+      <div class="jb-terms">
+        <div><span>{{localize "pf2e-vibemodulerp.jobBoard.check"}}</span><strong>{{detail.skillLabel}}</strong></div>
+        <div><span>{{localize "pf2e-vibemodulerp.jobBoard.levelLabel"}}</span><strong>{{detail.level}}</strong></div>
+        <div><span>{{localize "pf2e-vibemodulerp.jobBoard.time"}}</span><strong>{{detail.daysLabel}}</strong></div>
+        <div><span>{{localize "pf2e-vibemodulerp.jobBoard.spotsLabel"}}</span><strong>{{detail.spots}}</strong></div>      </div>
+
+      {{#if detail.takenNames}}<p class="jb-taken-line"><i class="fa-solid fa-user-check"></i> {{localize "pf2e-vibemodulerp.jobBoard.takenByList" names=detail.takenNames}}</p>{{/if}}
+      {{#if detail.takerName}}<p class="jb-taker">{{localize "pf2e-vibemodulerp.jobBoard.takingAs" name=detail.takerName}}</p>{{/if}}
+
+      <div class="jb-buttons">
+        <span class="jb-take-wrap" data-tooltip="{{#if detail.canTake}}{{detail.takeHint}}{{else}}{{detail.block}}{{/if}}">
+          <button type="button" class="jb-take" data-jb-take="{{detail.id}}" {{#unless detail.canTake}}disabled{{/unless}}>
+            <i class="fa-solid fa-hand-holding-circle-dollar"></i> {{detail.takeLabel}}
+          </button>
+        </span>
+      </div>
+
+      {{#if isGM}}
+      <div class="jb-gm-row">
+        <button type="button" data-jb-replace="{{detail.id}}" data-tooltip="{{localize 'pf2e-vibemodulerp.jobBoard.replaceHint'}}"><i class="fa-solid fa-shuffle"></i> {{localize "pf2e-vibemodulerp.jobBoard.replace"}}</button>
+        {{#if detail.takenNames}}<button type="button" data-jb-clear="{{detail.id}}"><i class="fa-solid fa-eraser"></i> {{localize "pf2e-vibemodulerp.jobBoard.clearTaken"}}</button>{{/if}}
+        <button type="button" data-jb-remove="{{detail.id}}"><i class="fa-solid fa-trash"></i> {{localize "pf2e-vibemodulerp.jobBoard.remove"}}</button>
+      </div>
+      {{/if}}
+    </div>
+  </div>
+  {{/if}}
+{{/if}}
+</div>
+</section>

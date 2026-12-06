@@ -361,6 +361,104 @@
         "notAdded": "Coins were NOT added to {name}'s inventory - add them manually."
       }
     },
+    "jobBoard": {
+      "title": "Job Board",
+      "empty": "No jobs are posted right now.",
+      "post": "Post jobs",
+      "close": "Close",
+      "level": "Lvl {level}",
+      "levelLabel": "Level",
+      "day": "{days} day",
+      "days": "{days} days",
+      "check": "Check",
+      "time": "Time",
+      "takenBy": "Taken by {name}",
+      "takenCount": "Taken by {count}",
+      "takenOf": "Taken {count}/{max}",
+      "full": "Full",
+      "spotsLabel": "Characters",
+      "spotsOne": "1",
+      "spots": "Up to {count}",
+      "spotsAny": "Any",
+      "takenByList": "Taken by: {names}",
+      "takingAs": "Taking it as {name}",
+      "take": "Take job",
+      "takeRoll": "Take job and roll",
+      "takeHint": "Opens Earn Income with this job's skill, level and days filled in. The job is marked as taken when you roll.",
+      "takeRollHint": "Marks the job as taken and rolls Earn Income right away with this job's skill, level and days.",
+      "actorName": "Job Board",
+      "confirmCreate": {
+        "title": "Job Board already exists",
+        "content": "A Job Board actor already exists ({names}). One is enough: its token can be placed on any scene, and every board shows the same jobs. Create another one anyway?",
+        "yes": "Create another",
+        "no": "Cancel"
+      },
+      "replace": "New job",
+      "replaceHint": "Replace this job with a freshly generated one.",
+      "clearTaken": "Make available",
+      "remove": "Remove",
+      "block": {
+        "earnIncomeOff": "[Vibed] Earn Income is disabled in the module settings.",
+        "gone": "This job is no longer on the board.",
+        "noCharacter": "Select your character's token to take a job.",
+        "notOwner": "You don't own {name}.",
+        "already": "{name} already took this job.",
+        "taken": "Already taken by {name}.",
+        "full": "This job is full ({count} characters already took it).",
+        "level": "{name} is below level {level} (you can't Earn Income with a task above your level).",
+        "untrained": "{name} isn't trained in {skill}."
+      },
+      "notify": {
+        "reset": "Posted {count} new jobs on the board.",
+        "selectToken": "Select your character's token to open the Job Board.",
+        "created": "Created the actor \"{name}\". Drag it from the Actors sidebar onto a scene; change its picture in Token Config.",
+        "createFailed": "Could not create the Job Board actor - see the console.",
+        "noPool": "No jobs could be generated: no party character is trained in a usable skill for this level range.",
+        "noGm": "No GM is connected to record the job.",
+        "claimFailed": "Could not take the job.",
+        "rollFailed": "Earn Income roll failed - see the console."
+      },
+      "settings": {
+        "title": "Settings",
+        "maxJobs": "Number of jobs",
+        "levels": "Job level",
+        "days": "Days per job",
+        "weights": "Level weights",
+        "weightsHint": "How often jobs come from the low, middle and high third of the job level range. The numbers are relative (50 / 35 / 15 = half of the jobs low-level, few high-level); 0 = never. A job's level is still never above the highest party member trained in its skill. All 0 = every level equally likely.",
+        "weightLow": "Low",
+        "weightMid": "Mid",
+        "weightHigh": "High",
+        "tierLevels": "levels {range}",
+        "tierNone": "none",
+        "min": "Minimum",
+        "max": "Maximum",
+        "refreshLabel": "New jobs",
+        "refreshHint": "When the board posts a new set of jobs by itself, following the world time (Calendaria's calendar). Manually = only when you press Reset jobs.",
+        "refresh": {
+          "manual": "Manually",
+          "daily": "Daily",
+          "weekly": "Weekly",
+          "monthly": "Monthly"
+        },
+        "noCalendaria": "Calendaria isn't active: daily/weekly/monthly follow Foundry's own world time.",
+        "lockDetails": "Lock job details",
+        "lockDetailsHint": "On: taking a job rolls Earn Income at once with the job's skill, level and days - nothing can be changed. Off: taking a job opens the Earn Income window with those values filled in, so the player can still change them before rolling.",
+        "ignoreDays": "Ignore day requirement for jobs",
+        "ignoreDaysHint": "On: every job takes 1 day, whatever its rolled length and the Days per job range (the board and the job description show 1 day, and Earn Income rolls for 1 day). Off: jobs take their own number of days from the Days per job range.",
+        "ignoreLimit": "Ignore job character limit",
+        "ignoreLimitHint": "Each job asks for 1 up to the party size of characters (rolled when it is posted) and closes once that many have taken it. On: any number of characters can take each job (each character only once) and jobs never close.",
+        "pool": "Party skills in the pool:",
+        "poolEmpty": "none (no party characters found)",
+        "back": "Back",
+        "save": "Save",
+        "reset": "Reset jobs",
+        "resetHint": "Saves these settings and replaces every job on the board with new ones.",
+        "createActor": "Create Job Board token",
+        "createActorHint": "Creates a \"Job Board\" actor (Loot) in the Actors sidebar. Place its token on any scene: players open the board with one click on it (with their own token selected), the GM with a double-click. One actor is enough: place its token on as many scenes as you like, every board shows the same jobs.",
+        "levelInvalid": "The minimum job level can't be higher than the maximum.",
+        "daysInvalid": "The minimum days can't be higher than the maximum."
+      }
+    },
     "exploitVulnBestiary": {
       "revealButton": "Reveal info to Bestiary",
       "disabled": {
@@ -641,6 +739,36 @@
         "notPaid": "NOT added, add manually"
       }
     },
+    "demoralize": {
+      "immunityName": "Demoralize Immunity ({name})",
+      "immunityText": "Temporarily immune to {name}'s attempts to Demoralize it.",
+      "note": {
+        "glare": "Intimidating Glare: Demoralize is visual instead of auditory and takes no language penalty.",
+        "unintelligible": "The target doesn't share a language with you: -4 circumstance penalty."
+      },
+      "notify": {
+        "oneCaster": "[Vibed] Demoralize: select exactly one token (or have an assigned character on the scene).",
+        "notOwner": "[Vibed] Demoralize: you don't own the selected creature.",
+        "oneTarget": "[Vibed] Demoralize: target exactly one creature.",
+        "selfTarget": "[Vibed] Demoralize: you can't Demoralize yourself.",
+        "noSkill": "[Vibed] Demoralize: the selected creature has no Intimidation statistic.",
+        "range": "[Vibed] Demoralize: {name} is {distance} ft away (max {range} ft).",
+        "immune": "{target} is still immune to {caster}'s Demoralize (10 minutes after the last attempt).",
+        "deafened": "{target} is Deafened and can't hear your Demoralize (auditory).",
+        "blinded": "{target} is Blinded and can't see your Intimidating Glare (visual).",
+        "immuneTrait": "{target} is immune to {trait} effects, so Demoralize can't affect it.",
+        "noSystemAction": "[Vibed] Demoralize: the system's Demoralize action is not available.",
+        "noGm": "[Vibed] Demoralize: no GM is connected to apply the immunity / frightened to {target}.",
+        "applyFailed": "[Vibed] Demoralize: could not apply the immunity / frightened to {target}.",
+        "failed": "[Vibed] Demoralize failed - see the console (F12)."
+      }
+    },
+    "advantageousAssault": {
+      "cardTitle": "Damage Roll: Advantageous Assault",
+      "detail": "Failure effect: damage equal to the number of weapon damage dice ({dice}).",
+      "detailTwoHanded": "Failure effect: damage equal to the number of weapon damage dice ({dice}) + 2 (weapon held in two hands).",
+      "cardFailed": "Advantageous Assault: could not post the failure damage for {name} - see the console (F12)."
+    },
     "treatWounds": {
       "dialog": {
         "title": "[Vibed] Treat Wounds / Battle Medicine",
@@ -718,7 +846,11 @@
         "loot-distributor": "Loot Distributor settings",
         "identify-item": "Identify Item settings",
         "recall-knowledge": "Recall Knowledge settings",
-        "exploit-vuln-bestiary": "Exploit Vulnerability settings"
+        "exploit-vuln-bestiary": "Exploit Vulnerability settings",
+        "demoralize": "Demoralize settings",
+        "job-board": "Job Board settings",
+        "advantageous-assault": "Advantageous Assault settings",
+        "spellshape": "Spellshape settings"
       },
       "frightened-decay": {
         "enabled": {
@@ -746,6 +878,12 @@
         "enabled": {
           "name": "Enable Laughing Fit Effect Link",
           "hint": "Adds a quick link to the module's 'Spell Effect: Laughing Fit' to every copy of the Laughing Fit spell, at the end of its description. The GM's client patches spells already on actors; newly created copies are patched as they are made. Drag the effect onto the target and pick its save result: Failure and Critical Failure add Slowed 1 that stays locked to the effect (removing the effect removes it), Critical Failure also adds Prone. The effect is sustained, so it works with the Sustain reminder."
+        }
+      },
+      "blur": {
+        "enabled": {
+          "name": "Enable Blur Effect Link",
+          "hint": "Adds a quick link to the module's 'Spell Effect: Blur' to every copy of the Blur spell, at the end of its description. The GM's client patches spells already on actors; newly created copies are patched as they are made. Drag the effect onto the target: it lasts 1 minute and adds Concealed that stays locked to the effect (removing the effect removes it)."
         }
       },
       "clear-turn-targets": {
@@ -972,6 +1110,18 @@
           "hint": "When on, flanking also counts when the two attackers are on adjacent (perpendicular) sides — 90° as well as the normal 180° opposite. Off by default (strict PF2e rules: only opposite sides)."
         }
       },
+      "demoralize": {
+        "enabled": {
+          "name": "Enable [Vibed] Demoralize",
+          "hint": "Demoralize macro (Quick Actions or the [Vibed] macro compendium): needs one target within 30 ft. Applies the -4 language penalty when the target shares no language with you (none with Intimidating Glare, which also makes it visual instead of auditory), refuses Deafened/Blinded or immune targets, then gives the target 10 minutes of immunity to YOUR Demoralize and applies Frightened 1/2 on a success/critical success. Targets you don't own are handled by a connected GM."
+        }
+      },
+      "sequencer-macro-fix": {
+        "enabled": {
+          "name": "Fix Sequencer Compendium Macros (macro approval)",
+          "hint": "Sequencer runs compendium macros (e.g. PF2e Animations' Concealed effect triggered by Automated Animations) as an unsaved copy, which Foundry v14 refuses with \"must be approved by a Gamemaster\" for everyone. This runs the module's compendium macro itself instead, so it executes normally. World macros are unaffected."
+        }
+      },
       "handlebars-fix": {
         "enabled": {
           "name": "Fix Broken Handlebars Helpers (Parlor compat)",
@@ -992,6 +1142,32 @@
         "defaults": {
           "name": "Earn Income defaults",
           "hint": "Internal: last used skill, task level and days."
+        }
+      },
+      "spellshape": {
+        "enabled": {
+          "name": "Automate the Spellshape toggle",
+          "hint": "Turning the Spellshape toggle on (sheet or Party Hub) logs the selected spellshape feat in the Action Tracker with its own action cost (e.g. Reach Spell = 1 action) while that character is the current combatant. Casting a spell turns the toggle off again, since a spellshape only applies to the next spell."
+        }
+      },
+      "advantageous-assault": {
+        "enabled": {
+          "name": "Automate Advantageous Assault (Failure damage)",
+          "hint": "Fighter feat Advantageous Assault: when a Strike made with the feat's checkbox ticked misses (or critically misses), any Concealed/Hidden flat check is rolled and, if it passes, a public damage card is posted (weapon damage dice, +2 two-handed, weapon damage type). The checkbox is unticked after the miss, after the damage roll on a hit, and at the start of the character's turn. Hero Point rerolls are handled."
+        }
+      },
+      "job-board": {
+        "enabled": {
+          "name": "Enable Job Board",
+          "hint": "Adds a tavern Job Board window (Feature Hub button, or click a Job Board token on the scene) with Earn Income jobs pinned to a wooden board. Jobs get short story prompts and are made from the skills, Lores, Perception and saves the party is trained in. Taking a job runs [Vibed] Earn Income. The GM tunes the board (number of jobs, levels, days, automatic daily/weekly/monthly refresh with Calendaria, lock job details) with the gear button in the window title bar. Story pools are in data/job-board.json."
+        },
+        "state": {
+          "name": "Job Board jobs",
+          "hint": "Internal: the jobs currently on the board."
+        },
+        "config": {
+          "name": "Job Board options",
+          "hint": "Internal: the GM's Job Board options."
         }
       },
       "treat-wounds": {
@@ -1110,6 +1286,8 @@
       "tabActions": "Actions",
       "tabInventory": "Inventory",
       "tabSpells": "Spells",
+      "tabSkills": "Skills",
+      "sheetActionUnavailable": "This action isn't available for this character.",
       "noSpells": "No spells.",
       "slotsRemaining": "Slots remaining",
       "emptySlot": "Empty Slot",
@@ -1128,6 +1306,19 @@
       "rest": {
         "yes": "Yes",
         "no": "No"
+      },
+      "spellPreparationUnavailable": "Spell Preparation isn't available for this character.",
+      "dropSpellInvalid": "Drag a spell from this spellcasting's Spell Preparation window.",
+      "dropNotPhysical": "Only physical items can be dropped into the inventory.",
+      "trade": {
+        "prompt": "Who do you want to trade with?",
+        "choose": "Choose a party member…",
+        "none": "No other party members.",
+        "offlineTag": "(no one online)",
+        "pick": "Choose who you want to trade with.",
+        "offline": "Nobody who owns {name} is online right now.",
+        "busy": "A trade is already in progress.",
+        "unavailable": "Request Trade isn't available right now."
       }
     }
   }

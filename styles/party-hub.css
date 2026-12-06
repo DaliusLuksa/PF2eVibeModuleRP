@@ -1137,6 +1137,28 @@
   font-size: var(--font-size-12);
 }
 
+/* Request Trade: its own row above the coins, left-aligned (user rule) */
+.vibe-party-hub .ph-inv-trade-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-bottom: 0.25rem;
+}
+
+.vibe-party-hub .ph-trade-btn {
+  flex: none;
+  width: auto;
+  height: 1.6rem;
+  padding: 0 0.6rem;
+  line-height: 1;
+  font-size: var(--font-size-12);
+  white-space: nowrap;
+}
+
+/* Trade panel: centered like the Rest panel, dropdown in the middle */
+.vibe-party-hub .ph-trade-select {
+  width: min(16rem, 90%);
+}
+
 .vibe-party-hub .ph-inv-bulk-row {
   display: flex;
   align-items: center;
@@ -1181,10 +1203,11 @@
 }
 
 /* Inventory tab — port of the sheet's inventory (item-line.hbs) */
+/* "+" first, then the coins — all left-aligned (user rule) */
 .vibe-party-hub .ph-inv-summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 0.5rem;
   margin-bottom: 0.3rem;
   font-size: var(--font-size-12);
@@ -1296,9 +1319,10 @@
   font-size: var(--font-size-12);
 }
 
+/* Room for invest gem + carry icon + Use button + trash can */
 .vibe-party-hub .ph-inv-controls {
   flex: none;
-  width: 4.8rem;
+  width: 6rem;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
@@ -1349,13 +1373,23 @@
   text-shadow: 0 0 6px var(--color-shadow-primary, #ff6400);
 }
 
-.vibe-party-hub .ph-inv-ctl:not([data-ph-carry]):not([data-ph-invest]):not([data-ph-qty]):not([data-ph-container]) {
+.vibe-party-hub .ph-inv-ctl:not([data-ph-carry]):not([data-ph-invest]):not([data-ph-qty]):not([data-ph-container]):not([data-ph-inv-delete]) {
   cursor: default;
 }
 
 .vibe-party-hub .ph-carry,
 .vibe-party-hub .ph-invested {
   opacity: 0.45;
+}
+
+/* Trash can (the sheet's delete-item) */
+.vibe-party-hub .ph-inv-ctl.ph-inv-delete {
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.vibe-party-hub .ph-inv-ctl.ph-inv-delete:hover {
+  opacity: 1;
 }
 
 .vibe-party-hub .ph-carry.active,
@@ -1371,6 +1405,11 @@
 .theme-dark .vibe-party-hub:not(.theme-light) .ph-carry.active,
 .theme-dark .vibe-party-hub:not(.theme-light) .ph-invested.active {
   color: #6f8cff;
+}
+
+/* Use button always first (left edge of the controls column); icons stay right */
+.vibe-party-hub .ph-inv-controls .ph-inv-use {
+  margin-right: auto;
 }
 
 .vibe-party-hub .ph-inv-use {
@@ -1408,14 +1447,50 @@
   margin-top: 0.2rem;
 }
 
-.vibe-party-hub .ph-spell-entry-name {
-  flex: 1;
-  min-width: 0;
+/* Inventory tab while an item is dragged over it; container row under the cursor */
+.vibe-party-hub .ph-sections.ph-inv-drop-active {
+  outline: 2px dashed var(--color-pf-secondary, #171f69);
+  outline-offset: -2px;
+  background: rgba(23, 31, 105, 0.08);
+}
+
+.vibe-party-hub .ph-inv-container.ph-drop-target > .ph-inv-line {
+  background: rgba(23, 31, 105, 0.25);
+  outline: 1px dashed var(--color-pf-secondary, #171f69);
+  outline-offset: -1px;
+}
+
+/* Prepared slot highlighted while a spell is dragged over it */
+.vibe-party-hub .ph-spell-row.ph-drop-target > .ph-inv-line {
+  background: rgba(23, 31, 105, 0.25);
+  outline: 1px dashed var(--color-pf-secondary, #171f69);
+  outline-offset: -1px;
+}
+
+/* Tradition word + rank pill, pushed to the right end of the DC line */
+.vibe-party-hub .ph-spell-ability {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* Tradition word before the rank pill (sheet's .spell-tradition) */
+.vibe-party-hub .ph-spell-tradition {
   font-weight: bold;
-  font-size: var(--font-size-14);
+  font-size: var(--font-size-13, 0.8rem);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+/* Sheet's "Spell Preparation" button, after the DC + roll */
+.vibe-party-hub .ph-spell-prepare {
+  flex: none;
+  width: auto;
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  line-height: 1;
+  font-size: var(--font-size-11);
+  white-space: nowrap;
 }
 
 .vibe-party-hub .ph-spell-entry-head .ph-rank {
@@ -1761,4 +1836,206 @@
   /* Cast first, +/- after it: left-aligned so Cast lines up on every row */
   justify-content: flex-start;
   gap: 0.25rem;
+}
+
+/* Roll-option toggles at the top of the Attacks section (sheet's
+   toggles.hbs: checkbox + label + optional suboption dropdown). */
+.vibe-party-hub .ph-option-toggles {
+  list-style: none;
+  margin: 0.15rem 0 0.5rem;
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  /* Reddish frame (the sheet's dark-red accent) so the toggles read as their own space */
+  border: 1px solid rgba(140, 30, 25, 0.75);
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(120, 20, 15, 0.12), rgba(120, 20, 15, 0.04));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 200, 170, 0.06),
+    inset 0 0 8px rgba(120, 20, 15, 0.25),
+    0 0 4px rgba(140, 30, 25, 0.35);
+}
+
+.vibe-party-hub .ph-option-toggles > li > label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.6rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: 3px;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-option-toggles > li:nth-child(odd) > label {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.vibe-party-hub .ph-option-toggles input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+}
+
+.vibe-party-hub .ph-option-toggles input.ph-hidden {
+  display: none;
+}
+
+.vibe-party-hub .ph-option-toggles .ph-toggle-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-option-toggles .ph-unchecked-disabled {
+  opacity: 0.55;
+}
+
+.vibe-party-hub .ph-option-toggles select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  height: 1.4rem;
+  font-size: var(--font-size-11);
+}
+
+/* Skills tab (the sheet's Proficiencies tab) */
+.vibe-party-hub .ph-prof-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.vibe-party-hub .ph-prof-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.vibe-party-hub .ph-prof-add {
+  flex: none;
+  width: auto;
+  height: 1.3rem;
+  padding: 0 0.45rem;
+  line-height: 1;
+  font-size: var(--font-size-10);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.vibe-party-hub .ph-prof-row {
+  gap: 0.4rem;
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-prof-mod {
+  flex: none;
+  width: 2.2rem;
+  text-align: center;
+  font-weight: bold;
+  font-size: var(--font-size-13, 0.8rem);
+}
+
+.vibe-party-hub a.ph-prof-mod {
+  cursor: pointer;
+}
+
+.vibe-party-hub .ph-prof-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vibe-party-hub input.ph-prof-name-input {
+  height: 1.4rem;
+  padding: 0 0.25rem;
+  font-size: var(--font-size-12);
+}
+
+/* Rank dropdown = a plain coloured box with the rank text, like the sheet's
+   .pf-rank select (no native dropdown arrow — user rule) */
+.vibe-party-hub select.ph-prof-rank {
+  flex: none;
+  width: 5.2rem;
+  height: 1.25rem;
+  padding: 0 0.2rem;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--color-proficiency-untrained, #424242);
+  background-image: none;
+  color: #fff;
+  font-size: var(--font-size-10);
+  font-weight: 500;
+  line-height: 1.1rem;
+  text-align: center;
+  text-align-last: center;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+/* Core Skills + Attacks in two columns; zebra stripes follow the visual rows */
+.vibe-party-hub .ph-prof-list.ph-prof-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 0.4rem;
+}
+
+.vibe-party-hub .ph-inv-list.ph-prof-two-col > .ph-inv-item:nth-child(odd) > .ph-inv-line {
+  background: none;
+}
+
+.vibe-party-hub .ph-inv-list.ph-prof-two-col > .ph-inv-item:nth-child(4n + 1) > .ph-inv-line,
+.vibe-party-hub .ph-inv-list.ph-prof-two-col > .ph-inv-item:nth-child(4n + 2) > .ph-inv-line {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.vibe-party-hub .ph-prof-two-col .ph-prof-row {
+  gap: 0.25rem;
+}
+
+.vibe-party-hub .ph-prof-two-col .ph-prof-mod {
+  width: 1.8rem;
+}
+
+.vibe-party-hub select.ph-prof-rank option {
+  background: #222;
+  color: #fff;
+}
+
+.vibe-party-hub select.ph-prof-rank[data-rank="1"] { background: var(--color-proficiency-trained, #171f69); }
+.vibe-party-hub select.ph-prof-rank[data-rank="2"] { background: var(--color-proficiency-expert, #3c005e); }
+.vibe-party-hub select.ph-prof-rank[data-rank="3"] { background: var(--color-proficiency-master, #664400); }
+.vibe-party-hub select.ph-prof-rank[data-rank="4"] { background: var(--color-proficiency-legendary, #5e0000); }
+
+.vibe-party-hub select.ph-prof-rank:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.vibe-party-hub .ph-prof-row .ph-rank {
+  width: 5.2rem;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.vibe-party-hub .ph-prof-delete {
+  flex: none;
+  width: 1.2rem;
+  text-align: center;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.vibe-party-hub .ph-prof-delete:hover {
+  opacity: 1;
+}
+
+.vibe-party-hub .ph-prof-secondary .ph-prof-row {
+  opacity: 0.75;
 }

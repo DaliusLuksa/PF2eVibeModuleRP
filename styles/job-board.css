@@ -1,0 +1,520 @@
+/* Job Board — pinned parchment notes on a wooden board (jb- prefix).
+   Root part: the template's outer element is discarded, so everything is
+   scoped from the window frame class .vibe-job-board. */
+
+.vibe-job-board .window-content {
+	padding: 0;
+	position: relative;
+	overflow: hidden;
+	background: #5f3c1f url("../img/job-board-wood.webp") repeat;
+	background-size: 384px 384px;
+	box-shadow: inset 0 0 0 6px #3a2312, inset 0 0 18px 6px rgba(0, 0, 0, 0.55);
+}
+
+.vibe-job-board .jb-root {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	font-family: "Amiri", "Signika", serif;
+	color: #3a2814;
+}
+
+.vibe-job-board .jb-paper {
+	background: #efe3c4 url("../img/job-board-paper.webp") repeat;
+	color: #3a2814;
+	border: 1px solid #c9b48a;
+	box-shadow: 2px 5px 9px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- Board ---------- */
+
+.vibe-job-board .jb-board {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+	gap: 28px 22px;
+	padding: 28px 26px 30px;
+	align-content: start;
+	scrollbar-color: #3a2312 transparent;
+}
+
+/* A note = transparent box (layout, tilt) + .jb-note-bg (shadow layer) holding
+   .jb-note-paper (the paper). Shaped styles clip only the paper, so pins stick out
+   above the edge and the drop shadow follows the clipped outline.
+   The filter must NEVER sit on .jb-note itself: a filter rasterizes the whole note
+   (text included) into a texture that is then rotated → blurry text, worst while
+   it auto-scrolls (real report). Only the empty background layer is filtered. */
+.vibe-job-board .jb-note {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	height: 190px;
+	padding: 18px 14px 12px;
+	transform: rotate(var(--jb-tilt, 0deg));
+	transition: transform 0.15s ease;
+	cursor: pointer;
+	outline: none;
+}
+
+.vibe-job-board .jb-note-bg {
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+	filter: drop-shadow(2px 5px 4px rgba(0, 0, 0, 0.5));
+	transition: filter 0.15s ease;
+}
+.vibe-job-board .jb-note:hover .jb-note-bg,
+.vibe-job-board .jb-note:focus-visible .jb-note-bg {
+	filter: drop-shadow(4px 10px 8px rgba(0, 0, 0, 0.55));
+}
+
+.vibe-job-board .jb-note > :not(.jb-note-bg, .jb-pin, .jb-seal, .jb-stamp) {
+	position: relative;
+	z-index: 1;
+}
+
+.vibe-job-board .jb-note:hover,
+.vibe-job-board .jb-note:focus-visible {
+	transform: rotate(0deg) scale(1.04);
+	z-index: 1;
+}
+
+.vibe-job-board .jb-note:focus-visible .jb-note-paper {
+	outline: 2px solid #e0b04a;
+}
+
+.vibe-job-board .jb-note-paper {
+	position: absolute;
+	inset: 0;
+	background: #efe3c4 url("../img/job-board-paper.webp") repeat;
+	border: 1px solid #c9b48a;
+}
+
+/* Burnt: jagged scorched outline, dark singed rim. */
+.vibe-job-board .jb-style-burnt .jb-note-paper {
+	border: none;
+	background:
+		radial-gradient(circle at 92% 8%, rgba(40, 15, 0, 0.85) 0 6%, rgba(110, 55, 15, 0.45) 11%, transparent 18%),
+		radial-gradient(circle at 6% 94%, rgba(40, 15, 0, 0.8) 0 5%, rgba(110, 55, 15, 0.4) 10%, transparent 16%),
+		radial-gradient(ellipse at center, transparent 58%, rgba(120, 62, 20, 0.45) 82%, rgba(45, 18, 2, 0.92) 100%),
+		#e6d3a8 url("../img/job-board-paper.webp") repeat;
+	clip-path: polygon(3% 3%, 14% 0, 27% 2%, 41% 0, 55% 3%, 70% 0, 84% 2%, 97% 0, 100% 12%, 98% 27%, 100% 43%, 97% 58%, 100% 74%, 98% 88%, 100% 100%, 85% 97%, 71% 100%, 56% 97%, 42% 100%, 28% 97%, 14% 100%, 1% 98%, 0 84%, 3% 69%, 0 53%, 2% 37%, 0 22%);
+}
+
+/* Crumpled: crease shading across the paper. */
+.vibe-job-board .jb-style-crumpled .jb-note-paper {
+	background:
+		linear-gradient(118deg, transparent 38%, rgba(0, 0, 0, 0.09) 39.5%, rgba(255, 255, 255, 0.35) 40.5%, transparent 43%),
+		linear-gradient(203deg, transparent 52%, rgba(0, 0, 0, 0.08) 53.5%, rgba(255, 255, 255, 0.3) 54.5%, transparent 57%),
+		linear-gradient(28deg, transparent 63%, rgba(0, 0, 0, 0.07) 64.5%, rgba(255, 255, 255, 0.28) 65.5%, transparent 68%),
+		linear-gradient(160deg, transparent 20%, rgba(0, 0, 0, 0.06) 21.5%, rgba(255, 255, 255, 0.25) 22.5%, transparent 25%),
+		radial-gradient(ellipse at 30% 70%, rgba(0, 0, 0, 0.07), transparent 45%),
+		#ece0c0 url("../img/job-board-paper.webp") repeat;
+	transform: skewX(-1.2deg) rotate(0.6deg);
+}
+
+/* Torn: ripped bottom edge. */
+.vibe-job-board .jb-style-torn { padding-bottom: 22px; }
+.vibe-job-board .jb-style-torn .jb-note-paper {
+	border: none;
+	clip-path: polygon(0 0, 100% 0, 100% 91%, 94% 96%, 88% 91%, 81% 97%, 74% 92%, 67% 98%, 60% 92%, 52% 97%, 45% 91%, 37% 97%, 30% 92%, 22% 98%, 15% 92%, 7% 97%, 0 92%);
+}
+
+/* Fancy: cream card with a gold double frame. */
+.vibe-job-board .jb-style-fancy .jb-note-paper {
+	background: #f6edd6 url("../img/job-board-paper.webp") repeat;
+	border: 1px solid #b89a52;
+	box-shadow: inset 0 0 0 5px #f6edd6, inset 0 0 0 6px #b89a52, inset 0 0 0 8px #f6edd6, inset 0 0 0 9px #d8c08a;
+}
+.vibe-job-board .jb-style-fancy .jb-note-title {
+	font-variant: small-caps;
+	letter-spacing: 0.04em;
+	color: #5a2a0a;
+}
+.vibe-job-board .jb-style-fancy { padding-left: 16px; padding-right: 16px; }
+
+/* Scribbled: ink blots, a crossed-out scrawl and hurried handwriting. */
+.vibe-job-board .jb-style-scribbled .jb-note-paper {
+	background:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='40' viewBox='0 0 90 40'%3E%3Cpath d='M4 30c8-14 14 6 22-6s12 8 20-4 14 6 22-6 12 4 18-2M8 22c10-8 16 8 26-2s14 6 24-4 12 6 24-2' fill='none' stroke='%232a1a40' stroke-width='2' stroke-linecap='round' opacity='.45'/%3E%3C/svg%3E") no-repeat right 6px bottom 4px / 70px auto,
+		radial-gradient(circle at 18% 22%, rgba(30, 20, 50, 0.55) 0 2.5%, transparent 3.5%),
+		radial-gradient(circle at 21% 26%, rgba(30, 20, 50, 0.4) 0 1%, transparent 1.8%),
+		radial-gradient(circle at 84% 60%, rgba(30, 20, 50, 0.35) 0 1.8%, transparent 2.6%),
+		#ede1c2 url("../img/job-board-paper.webp") repeat;
+}
+.vibe-job-board .jb-style-scribbled .jb-note-title {
+	text-decoration: underline wavy rgba(42, 26, 64, 0.55);
+	text-underline-offset: 3px;
+	transform: rotate(-1.5deg);
+}
+.vibe-job-board .jb-style-scribbled .jb-note-text {
+	font-style: italic;
+	color: #2f2236;
+	transform: rotate(-0.6deg);
+}
+
+/* ---------- Pins ---------- */
+
+.vibe-job-board .jb-note .jb-pin {
+	position: absolute;
+	z-index: 2;
+	top: -7px;
+	left: 50%;
+	width: 16px;
+	height: 16px;
+	margin-left: -8px;
+	border-radius: 50%;
+	background: radial-gradient(circle at 35% 30%, #ff9b8a 0 18%, #b3261e 45%, #5c0f0b 100%);
+	box-shadow: 1px 3px 3px rgba(0, 0, 0, 0.55);
+}
+.vibe-job-board .jb-note .jb-pin-blue { background: radial-gradient(circle at 35% 30%, #9cc8ff 0 18%, #1f5fb0 45%, #0a2550 100%); }
+.vibe-job-board .jb-note .jb-pin-green { background: radial-gradient(circle at 35% 30%, #b9f0a2 0 18%, #3b7d1d 45%, #183808 100%); }
+
+/* Brass thumbtack: wide flat disc with a rim. */
+.vibe-job-board .jb-note .jb-pin-brass {
+	top: -8px;
+	width: 20px;
+	height: 20px;
+	margin-left: -10px;
+	background: radial-gradient(circle at 40% 35%, #fff3c0 0 10%, #d9ab45 32%, #a67a22 62%, #6a4a10 100%);
+	border: 1px solid #4a320a;
+}
+
+/* Iron nail: small dark head driven into the board. */
+.vibe-job-board .jb-note .jb-pin-nail {
+	top: 5px;
+	width: 10px;
+	height: 10px;
+	margin-left: -5px;
+	background: radial-gradient(circle at 35% 30%, #b8b8b8 0 15%, #5a5a5a 50%, #222 100%);
+	border: 1px solid #111;
+	box-shadow: 1px 2px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* Tape: a translucent strip over the top edge. */
+.vibe-job-board .jb-note .jb-pin-tape {
+	top: -9px;
+	width: 58px;
+	height: 18px;
+	margin-left: -29px;
+	border-radius: 1px;
+	background: rgba(222, 212, 170, 0.82);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+	transform: rotate(-3deg);
+	clip-path: polygon(0 8%, 4% 0, 8% 10%, 12% 0, 88% 0, 92% 10%, 96% 0, 100% 8%, 100% 92%, 96% 100%, 92% 90%, 88% 100%, 12% 100%, 8% 90%, 4% 100%, 0 92%);
+}
+
+/* Wax seal (with a nail at the top). */
+.vibe-job-board .jb-note .jb-seal {
+	position: absolute;
+	z-index: 2;
+	right: 8px;
+	bottom: -9px;
+	width: 30px;
+	height: 30px;
+	border-radius: 50%;
+	background: radial-gradient(circle at 38% 34%, #d65a5a 0 12%, #9e1f1f 45%, #5e0c0c 100%);
+	box-shadow: inset 0 0 0 4px rgba(94, 12, 12, 0.55), inset 0 0 0 6px rgba(214, 90, 90, 0.35), 1px 3px 3px rgba(0, 0, 0, 0.5);
+}
+
+.vibe-job-board .jb-note-title,
+.vibe-job-board .jb-heading {
+	margin: 0;
+	border: none;
+	font-family: "Modesto Condensed", "Amiri", serif;
+	font-weight: 700;
+	color: #4a2a10;
+	text-align: center;
+	line-height: 1.1;
+}
+.vibe-job-board .jb-note-title { font-size: 1.35rem; }
+.vibe-job-board .jb-heading { font-size: 1.9rem; margin-bottom: 0.4rem; }
+
+.vibe-job-board .jb-note-text {
+	margin: 0;
+	flex: 1;
+	font-size: 0.95rem;
+	line-height: 1.3;
+	min-height: 0;
+	/* Overflowing text auto-scrolls (JobBoardTool._autoScroll); no visible scrollbar. */
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+.vibe-job-board .jb-note-text::-webkit-scrollbar { display: none; }
+
+.vibe-job-board .jb-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	justify-content: center;
+}
+
+.vibe-job-board .jb-tag {
+	font-family: "Signika", sans-serif;
+	font-size: 0.72rem;
+	padding: 1px 7px;
+	border-radius: 3px;
+	background: #4a2a10;
+	color: #f3e7c9;
+	white-space: nowrap;
+}
+
+.vibe-job-board .jb-taken-count {
+	font-family: "Signika", sans-serif;
+	font-size: 0.72rem;
+	text-align: center;
+	color: #6b4a22;
+}
+
+.vibe-job-board .jb-note.jb-closed .jb-note-paper { filter: saturate(0.6) brightness(0.92); }
+.vibe-job-board .jb-note.jb-closed .jb-note-text { text-decoration: line-through; text-decoration-color: rgba(58, 40, 20, 0.5); }
+
+.vibe-job-board .jb-stamp {
+	position: absolute;
+	top: 42%;
+	left: 50%;
+	transform: translate(-50%, -50%) rotate(-14deg);
+	z-index: 3;
+	max-width: 92%;
+	padding: 2px 10px;
+	border: 3px double #a32020;
+	border-radius: 4px;
+	color: #a32020;
+	background: rgba(239, 227, 196, 0.75);
+	font-family: "Modesto Condensed", serif;
+	font-size: 1.15rem;
+	font-weight: 700;
+	text-transform: uppercase;
+	text-align: center;
+	letter-spacing: 0.04em;
+	pointer-events: none;
+}
+
+.vibe-job-board .jb-empty {
+	grid-column: 1 / -1;
+	justify-self: center;
+	margin-top: 40px;
+	padding: 18px 26px;
+	text-align: center;
+	font-size: 1.1rem;
+	transform: rotate(-1deg);
+}
+
+/* ---------- Contract (detail overlay) ---------- */
+
+.vibe-job-board .jb-overlay {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 18px;
+	background: rgba(20, 10, 4, 0.55);
+}
+
+.vibe-job-board .jb-contract {
+	position: relative;
+	width: min(560px, 100%);
+	max-height: 100%;
+	overflow-y: auto;
+	padding: 22px 28px 18px;
+	font-size: 1.05rem;
+}
+
+.vibe-job-board .jb-x {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	line-height: 1;
+	background: transparent;
+	border: none;
+	color: #4a2a10;
+}
+
+.vibe-job-board .jb-story { margin: 0.3rem 0 0.4rem; line-height: 1.4; }
+.vibe-job-board .jb-story-detail { margin: 0 0 0.5rem; font-style: italic; color: #6b4a22; }
+
+.vibe-job-board .jb-terms {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 6px;
+	margin: 0.6rem 0;
+	padding: 8px 0;
+	border-top: 1px solid #c9b48a;
+	border-bottom: 1px solid #c9b48a;
+	text-align: center;
+}
+.vibe-job-board .jb-terms span {
+	display: block;
+	font-family: "Signika", sans-serif;
+	font-size: 0.72rem;
+	text-transform: uppercase;
+	color: #6b4a22;
+}
+.vibe-job-board .jb-terms strong { font-size: 1.15rem; }
+
+.vibe-job-board .jb-taken-line,
+.vibe-job-board .jb-taker {
+	margin: 0.2rem 0;
+	font-family: "Signika", sans-serif;
+	font-size: 0.85rem;
+	text-align: center;
+	color: #5a3a18;
+}
+
+/* ---------- Buttons (shared) ---------- */
+
+.vibe-job-board .jb-buttons,
+.vibe-job-board .jb-gm-row {
+	display: flex;
+	justify-content: center;
+	gap: 8px;
+	margin-top: 0.7rem;
+	flex-wrap: wrap;
+}
+
+.vibe-job-board .jb-root button:not(.jb-x) {
+	width: auto;
+	flex: none;
+	padding: 4px 12px;
+	font-family: "Signika", sans-serif;
+	font-size: 0.85rem;
+	background: #4a2a10;
+	color: #f3e7c9;
+	border: 1px solid #2a1606;
+	border-radius: 4px;
+}
+.vibe-job-board .jb-root button:not(.jb-x):hover:not(:disabled) { background: #6b3e17; box-shadow: none; }
+.vibe-job-board .jb-root button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.vibe-job-board .jb-root .jb-take { font-size: 1rem; padding: 6px 18px; }
+.vibe-job-board .jb-take-wrap { display: inline-block; }
+
+.vibe-job-board .jb-gm-row {
+	padding-top: 0.6rem;
+	border-top: 1px dashed #c9b48a;
+}
+.vibe-job-board .jb-root .jb-gm-row button { background: transparent; color: #4a2a10; border-color: #a88a5a; }
+.vibe-job-board .jb-root .jb-gm-row button:hover { background: rgba(74, 42, 16, 0.12); }
+
+/* ---------- Settings ---------- */
+
+.vibe-job-board .jb-settings {
+	margin: 18px auto;
+	width: min(520px, calc(100% - 36px));
+	max-height: calc(100% - 36px);
+	overflow-y: auto;
+	padding: 18px 24px;
+	transform: rotate(-0.4deg);
+	font-family: "Signika", sans-serif;
+	font-size: 0.9rem;
+}
+
+.vibe-job-board .jb-set-grid {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 8px 14px;
+	align-items: center;
+}
+.vibe-job-board .jb-set-grid input[type="number"] { width: 4.5rem; flex: none; }
+.vibe-job-board .jb-set-grid select { width: auto; }
+.vibe-job-board .jb-range { display: flex; align-items: center; gap: 6px; }
+.vibe-job-board .jb-token-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.vibe-job-board .jb-dim { opacity: 0.45; }
+.vibe-job-board .jb-dim input { pointer-events: none; cursor: not-allowed; }
+.vibe-job-board .jb-q { color: #8a6a3a; font-size: 0.8rem; cursor: help; }
+.vibe-job-board .jb-q:hover { color: #4a2a10; }
+/* The checkbox rows are full-width labels: keep them only as wide as their content. */
+.vibe-job-board .jb-set-checks label { align-self: flex-start; }
+.vibe-job-board .jb-weights { display: flex; gap: 12px; flex-wrap: wrap; }
+.vibe-job-board .jb-weights label {
+	display: grid;
+	grid-template-columns: auto auto;
+	align-items: center;
+	column-gap: 5px;
+}
+.vibe-job-board .jb-weights small {
+	grid-column: 1 / -1;
+	font-size: 0.72rem;
+	color: #6b4a22;
+}
+.vibe-job-board .jb-settings .jb-weights input[type="number"] { width: 3.6rem; }
+
+.vibe-job-board .jb-set-checks {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-top: 12px;
+}
+.vibe-job-board .jb-set-checks label { display: flex; align-items: center; gap: 6px; }
+.vibe-job-board .jb-set-checks i { color: #8a6a3a; font-size: 0.8rem; }
+
+.vibe-job-board .jb-settings input,
+.vibe-job-board .jb-settings select {
+	background: rgba(255, 255, 255, 0.55);
+	color: #2a1a0a;
+	border: 1px solid #a88a5a;
+}
+
+.vibe-job-board .jb-inline-check { display: flex; align-items: center; gap: 6px; margin-left: 8px; }
+.vibe-job-board .jb-inline-check i { color: #8a6a3a; font-size: 0.8rem; }
+
+/* Checkboxes: a parchment box with a dark-brown check mark only when checked.
+   Core v14 draws checkboxes as Font Awesome square glyphs in ::before/::after
+   (the black box that never matched the field), so both are reset here. */
+.vibe-job-board .jb-settings input[type="checkbox"] {
+	-webkit-appearance: none;
+	appearance: none;
+	flex: none;
+	position: relative;
+	display: inline-grid;
+	place-content: center;
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	padding: 0;
+	border: 1px solid #8a6a3a;
+	border-radius: 3px;
+	background: rgba(255, 250, 235, 0.7);
+	box-shadow: inset 0 1px 2px rgba(58, 40, 20, 0.25);
+	font-size: 13px;
+	line-height: 1;
+	cursor: pointer;
+	transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.vibe-job-board .jb-settings input[type="checkbox"]::before,
+.vibe-job-board .jb-settings input[type="checkbox"]::after {
+	content: none;
+}
+.vibe-job-board .jb-settings input[type="checkbox"]:checked::before {
+	content: "\f00c";
+	position: static;
+	font-family: var(--font-awesome, "Font Awesome 6 Pro");
+	font-weight: 900;
+	color: #4a2a10;
+	outline: none;
+}
+.vibe-job-board .jb-settings input[type="checkbox"]:hover {
+	border-color: #4a2a10;
+	background: rgba(255, 252, 242, 0.9);
+}
+.vibe-job-board .jb-settings input[type="checkbox"]:focus-visible {
+	outline: 2px solid #e0b04a;
+	outline-offset: 1px;
+}
+
+.vibe-job-board .jb-hint,
+.vibe-job-board .jb-pool {
+	margin: 10px 0 0;
+	font-size: 0.8rem;
+	color: #5a3a18;
+}

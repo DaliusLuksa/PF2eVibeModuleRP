@@ -83,7 +83,14 @@ export class EarnIncomeTool {
 		return Manager.localize(`earnIncome.${key}`, data);
 	}
 
-	static execute(actor) {
+	/**
+	 * @param {Actor} [actor]
+	 * @param {object} [options]
+	 * @param {{skill?: string, level?: number, days?: number}} [options.prefill]  Pre-filled values (Job Board)
+	 * @param {(values: {skill, level, days}) => Promise<boolean>} [options.beforeRoll]
+	 *        Runs when the dialog is submitted, before rolling; returning false cancels the roll.
+	 */
+	static execute(actor, { prefill = null, beforeRoll = null } = {}) {
 		if (!Manager.isEnabled(this.id)) {
 			ui.notifications.warn(this._t("notify.disabled"));
 			return null;
@@ -94,7 +101,7 @@ export class EarnIncomeTool {
 			return null;
 		}
 		foundry.applications.instances.get(DIALOG_ID)?.close();
-		return new EarnIncomeDialog({ actor }).render({ force: true });
+		return new EarnIncomeDialog({ actor, prefill, beforeRoll }).render({ force: true });
 	}
 
 	/* -------------------------------------------- */
@@ -263,6 +270,8 @@ class EarnIncomeDialog extends HandlebarsApplicationMixin(ApplicationV2) {
 	constructor(options) {
 		super(options);
 		this.actor = options.actor;
+		this.prefill = options.prefill ?? null;
+		this.beforeRoll = typeof options.beforeRoll === "function" ? options.beforeRoll : null;
 	}
 
 	static DEFAULT_OPTIONS = {
@@ -287,7 +296,7 @@ class EarnIncomeDialog extends HandlebarsApplicationMixin(ApplicationV2) {
 		const context = await super._prepareContext(options);
 		return Object.assign(context, {
 			maxLevel: Math.min(this.actor.level, 20),
-			defaults: EarnIncomeTool.defaults(),
+			defaults: { ...EarnIncomeTool.defaults(), ...(this.prefill ?? {}) },
 			skillOptions: EarnIncomeTool.statisticOptions(this.actor),
 			buttons: [
 				{ type: "submit", icon: "fa-solid fa-dice-d20", label: "PF2E.Roll.Roll", default: true },
@@ -304,6 +313,16 @@ class EarnIncomeDialog extends HandlebarsApplicationMixin(ApplicationV2) {
 		if (!skill) {
 			ui.notifications.warn(EarnIncomeTool._t("notify.noSkill"));
 			return;
+		}
+		// Job Board hook: e.g. claim the job first; false = don't roll (dialog stays open).
+		if (this.beforeRoll) {
+			let proceed = false;
+			try {
+				proceed = await this.beforeRoll({ skill, level, days });
+			} catch (error) {
+				console.error(`${Manager.id} | earn-income beforeRoll failed`, error);
+			}
+			if (!proceed) return;
 		}
 		// Close right away: closeOnSubmit would only close after the whole
 		// handler (roll + Dice So Nice wait + coins) has finished.

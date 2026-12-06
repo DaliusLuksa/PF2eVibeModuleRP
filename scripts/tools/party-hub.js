@@ -16,7 +16,9 @@ const TABS = [
 	{ id: "actions", labelKey: "tabActions", icon: "fa-solid fa-hand-fist" },
 	{ id: "inventory", labelKey: "tabInventory", icon: "fa-solid fa-sack" },
 	// Only shown for real spellcasters (_hasSpells).
-	{ id: "spells", labelKey: "tabSpells", icon: "fa-solid fa-wand-sparkles" }
+	{ id: "spells", labelKey: "tabSpells", icon: "fa-solid fa-wand-sparkles" },
+	// The sheet's Proficiencies tab (characters only).
+	{ id: "skills", labelKey: "tabSkills", icon: "fa-solid fa-list-check" }
 ];
 
 /**
@@ -383,6 +385,44 @@ export class PartyHubTool {
 	/* -------------------------------------------- */
 
 	/**
+	 * Roll-option toggles of the sheet's Actions tab (e.g. Broadleaf Shield's
+	 * dropdown, Sapling Shield's checkbox) — port of the sheet's
+	 * `templates/actors/partials/toggles.hbs` fed with `toggles.actions`
+	 * (`actor.synthetics.toggles` grouped by `placement`, default "actions").
+	 * Any future toggle with that placement shows up here automatically.
+	 */
+	static _togglesOf(actor, placement = "actions") {
+		// placement "actions" = the sheet's Actions tab, "spellcasting" = its
+		// Spellcasting tab (e.g. Spellshape) — toggles.hbs in both places.
+		const canWrite = this._canWrite(actor);
+		const domains = actor.synthetics?.toggles ?? {};
+		return Object.values(domains)
+			.flatMap((domain) => Object.values(domain ?? {}))
+			.filter((toggle) => toggle && (toggle.placement ?? "actions") === placement)
+			.map((toggle) => {
+				const suboptions = (toggle.suboptions ?? []).map((sub) => ({
+					value: sub.value,
+					label: game.i18n.localize(sub.label ?? String(sub.value)),
+					selected: !!sub.selected
+				}));
+				return {
+					itemId: toggle.itemId ?? "",
+					domain: toggle.domain,
+					option: toggle.option,
+					label: game.i18n.localize(toggle.label ?? toggle.option),
+					checked: !!toggle.checked,
+					alwaysActive: !!toggle.alwaysActive,
+					// Sheet: disabled when alwaysActive or not enabled.
+					disabled: !canWrite || !!toggle.alwaysActive || !toggle.enabled,
+					dim: !(toggle.checked || toggle.enabled),
+					suboptions,
+					// Sheet: a single suboption renders a disabled select.
+					selectDisabled: !canWrite || suboptions.length === 1
+				};
+			});
+	}
+
+	/**
 	 * Strike rows built from `actor.system.actions` — the same strike objects
 	 * the character sheet's strike.hbs renders, so every button calls the
 	 * same system function the sheet does. `index` is the position in
@@ -665,6 +705,7 @@ export class PartyHubTool {
 		const tab = this._tabOf(side, available);
 		const isInventory = tab === "inventory";
 		const isSpells = tab === "spells";
+		const isSkills = tab === "skills";
 		const isActions = tab === "actions";
 		const sections = !isActions
 			? []
@@ -678,6 +719,8 @@ export class PartyHubTool {
 			tabs: available.map((t) => ({ id: t.id, label: Manager.localize(`partyHub.${t.labelKey}`), icon: t.icon, active: t.id === tab })),
 			isInventory,
 			isSpells,
+			isSkills,
+			proficiencies: isSkills ? this._proficienciesOf(actor) : null,
 			inventory: isInventory ? this._inventoryOf(actor) : null,
 			spells: isSpells ? await this._spellsOf(actor) : null,
 			side,
@@ -693,6 +736,9 @@ export class PartyHubTool {
 			defense: this._defenseOf(actor),
 			awareness: this._awarenessOf(actor),
 			mobility: this._mobilityOf(actor),
+			toggles: isActions ? this._togglesOf(actor, "actions") : isSpells ? this._togglesOf(actor, "spellcasting") : [],
+			// Native trade needs an owned character/NPC on this side.
+			canTrade: isInventory && this._canWrite(actor) && actor.isOfType("character", "npc"),
 			attacks: isActions ? this._attacksOf(actor) : [],
 			sections,
 			canWrite: this._canWrite(actor)
@@ -703,9 +749,158 @@ export class PartyHubTool {
 	/*  Tabs (per column, session only)             */
 	/* -------------------------------------------- */
 
+	/* -------------------------------------------- */
+	/*  Skills tab (the sheet's Proficiencies tab)  */
+	/* -------------------------------------------- */
+
+	/**
+	 * Port of the character sheet's Proficiencies tab
+	 * (templates/actors/character/tabs/proficiencies.hbs + CharacterSheetPF2e
+	 * getData): Core Skills, Lore Skills, Attacks, Defenses, Spells (when
+	 * spellcasting rank > 0) and Class DCs, with the same filters/labels/sort.
+	 */
+	static _proficienciesOf(actor) {
+		const canWrite = this._canWrite(actor);
+		const rankLabel = (rank) => game.i18n.localize(`PF2E.ProficiencyLevel${Math.clamp(Number(rank) || 0, 0, 4)}`);
+		const rankOptions = (rank) =>
+			[0, 1, 2, 3, 4].map((n) => ({ value: n, label: rankLabel(n), selected: n === (Number(rank) || 0) }));
+		const bactrian = (key) => key.split("-").map((part) => part.capitalize()).join("");
+
+		const skillRows = Object.entries(actor.system?.skills ?? {}).map(([key, skill]) => {
+			const statistic = actor.skills?.[key] ?? actor.getStatistic?.(skill.slug ?? key);
+			const label = game.i18n.localize(skill.label ?? statistic?.label ?? key);
+			const rank = Number(skill.rank) || 0;
+			return {
+				key,
+				slug: skill.slug ?? key,
+				label,
+				lore: !!skill.lore,
+				itemId: skill.itemId ?? null,
+				mod: this._signed(statistic?.mod ?? skill.value ?? 0),
+				modifiersHtml: this._modifiersHtml(statistic?.check?.modifiers ?? [], label),
+				breakdown: skill.breakdown ?? "",
+				rank,
+				rankLabel: rankLabel(rank),
+				rankOptions: rankOptions(rank)
+			};
+		});
+		const coreSkills = skillRows.filter((s) => !s.lore);
+		const loreSkills = skillRows.filter((s) => s.lore);
+
+		// Sheet: drop invisible entries and untrained non-custom ones, label, sort by label.
+		const martial = (kind) => {
+			const source = actor.system?.proficiencies?.[kind] ?? {};
+			return Object.entries(source)
+				.filter(([, p]) => p && p.visible !== false && !((Number(p.rank) || 0) === 0 && !p.custom))
+				.map(([key, p]) => {
+					let label;
+					if (kind === "attacks") {
+						const group = /^weapon-group-([-\w]+)$/.exec(key);
+						const base = /^weapon-base-([-\w]+)$/.exec(key);
+						if (key in (CONFIG.PF2E.weaponCategories ?? {})) {
+							label = ["unarmed", "simple", "martial", "advanced"].includes(key)
+								? `PF2E.Actor.Character.Proficiency.Attack.${bactrian(key)}`
+								: CONFIG.PF2E.weaponCategories[key];
+						} else if (group) label = CONFIG.PF2E.weaponGroups?.[group[1]] ?? group[1];
+						else if (base) label = CONFIG.PF2E.baseWeaponTypes?.[base[1]] ?? CONFIG.PF2E.baseShieldTypes?.[base[1]] ?? base[1];
+						else label = p.label ?? key;
+					} else {
+						label = key in (CONFIG.PF2E.armorCategories ?? {})
+							? `PF2E.Actor.Character.Proficiency.Defense.${bactrian(key)}`
+							: p.label ?? key;
+					}
+					const rank = Number(p.rank) || 0;
+					return {
+						key,
+						label: game.i18n.localize(label),
+						custom: !!p.custom,
+						mod: this._signed(Number(p.value) || 0),
+						breakdown: p.breakdown ?? "",
+						rank,
+						rankLabel: rankLabel(rank),
+						rankOptions: rankOptions(rank)
+					};
+				})
+				.sort((a, b) => a.label.localeCompare(b.label, game.i18n.lang));
+		};
+
+		// Spellcasting proficiency (sheet: only when rank > 0).
+		let spellcasting = null;
+		const base = actor.spellcasting?.base;
+		if ((Number(actor.system?.proficiencies?.spellcasting?.rank) || 0) > 0 && base) {
+			const rank = Number(base.rank) || 0;
+			spellcasting = {
+				label: game.i18n.localize(base.label ?? "PF2E.Item.Spell.Plural"),
+				mod: this._signed(base.mod ?? base.check?.mod ?? 0),
+				breakdown: base.breakdown ?? base.check?.breakdown ?? "",
+				rank,
+				rankLabel: rankLabel(rank)
+			};
+		}
+
+		// Class DCs (sheet: rank > 0 unless there are several; primary first).
+		const allDCs = Object.values(actor.system?.proficiencies?.classDCs ?? {});
+		const classDCs = allDCs
+			.filter((dc) => (Number(dc.rank) || 0) > 0 || allDCs.length > 1)
+			.sort((a, b) => (a.primary ? -1 : b.primary ? 1 : String(a.slug).localeCompare(String(b.slug))))
+			.map((dc) => {
+				const rank = Number(dc.rank) || 0;
+				return {
+					slug: dc.slug,
+					label: game.i18n.localize(dc.label ?? dc.slug ?? ""),
+					dc: dc.dc ?? dc.value ?? "",
+					breakdown: dc.breakdown ?? "",
+					secondary: !dc.primary && allDCs.length > 1,
+					rank,
+					rankLabel: rankLabel(rank)
+				};
+			});
+
+		return {
+			canWrite,
+			coreSkills,
+			loreSkills,
+			attacks: martial("attacks"),
+			defenses: martial("defenses"),
+			spellcasting,
+			classDCs
+		};
+	}
+
+	/**
+	 * Run one of the character sheet's own click handlers (`data-action`
+	 * map returned by ActorSheetPF2e#activateClickListener — the sheet is
+	 * constructed but never rendered). `holderData` becomes the dataset of a
+	 * throwaway parent element (e.g. `{slug}` / `{itemId}` the handler looks
+	 * up with `closest`), `targetData` the dataset of the clicked element.
+	 */
+	static async _sheetAction(actor, action, { holderData = {}, targetData = {}, shiftKey = false } = {}) {
+		if (!actor || !this._canWrite(actor)) return;
+		try {
+			const handlers = actor.sheet?.activateClickListener?.(document.createElement("div"));
+			const handler = handlers?.[action];
+			if (typeof handler !== "function") {
+				ui.notifications.warn(Manager.localize("partyHub.sheetActionUnavailable"));
+				return;
+			}
+			const holder = document.createElement("div");
+			Object.assign(holder.dataset, holderData);
+			const target = document.createElement("button");
+			target.dataset.action = action;
+			Object.assign(target.dataset, targetData);
+			holder.append(target);
+			await handler({ target, currentTarget: target, type: "click", shiftKey: !!shiftKey, ctrlKey: false, metaKey: false, altKey: false }, target);
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub sheet action "${action}" failed`, error);
+			ui.notifications.error(error?.message ?? String(error));
+		}
+	}
+
 	/** Tabs this actor can use (Spells only for real spellcasters). */
 	static _availableTabs(actor) {
-		return TABS.filter((t) => t.id !== "spells" || this._hasSpells(actor));
+		return TABS.filter(
+			(t) => (t.id !== "spells" || this._hasSpells(actor)) && (t.id !== "skills" || actor.isOfType("character"))
+		);
 	}
 
 	static _tabOf(side, available = TABS) {
@@ -840,12 +1035,82 @@ export class PartyHubTool {
 					rank,
 					rankLabel: game.i18n.localize(`PF2E.ProficiencyLevel${rank}`),
 					isPrepared: !!data.isPrepared,
+					// Sheet shows "Spell Preparation" for prepared entries (character sheet only).
+					canPrepare: canWrite && !!data.isPrepared && actor.isOfType("character"),
 					isInnate: !!data.isInnate,
 					isFocus: !!data.isFocusPool,
 					focusPips: data.isFocusPool && focus?.max > 0 ? Array.from({ length: focus.max }, (_, i) => i < (focus.value ?? 0)) : null,
 					groups
 				};
 			});
+	}
+
+	/**
+	 * Open pf2e's Spell Preparation window for a prepared entry — the sheet's
+	 * own "Spell Preparation" button. SpellPreparationApp is NOT exported, so
+	 * this calls the character sheet's `open-spell-preparation` click handler:
+	 * `ActorSheetPF2e#activateClickListener(el)` returns the handler map (it
+	 * only binds a click listener on the throwaway element; the sheet is
+	 * constructed but never rendered). The handler looks the entry up via the
+	 * closest `[data-container-id]`, reuses an already-open window, and opens
+	 * a new one otherwise. Popped-out hub: the window is moved into it.
+	 */
+	static async _openSpellPreparation(actor, entryId) {
+		const entry = actor?.items?.get(entryId);
+		if (!entry?.isOfType?.("spellcastingEntry") || !entry.isPrepared || !this._canWrite(actor)) return;
+		const appId = `spell-preparation-${entry.uuid}`;
+		const hubDoc = this._window?.element?.ownerDocument;
+		try {
+			const handlers = actor.sheet?.activateClickListener?.(document.createElement("div"));
+			const open = handlers?.["open-spell-preparation"];
+			if (typeof open !== "function") {
+				ui.notifications.warn(Manager.localize("partyHub.spellPreparationUnavailable"));
+				return;
+			}
+			const holder = document.createElement("div");
+			holder.dataset.containerId = entry.id;
+			const target = document.createElement("button");
+			holder.append(target);
+			open({ target });
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub spell preparation failed`, error);
+			ui.notifications.error(error?.message ?? String(error));
+			return;
+		}
+		if (!hubDoc || hubDoc === document) return;
+		const app = await this._waitForApp(appId);
+		if (app) this._moveIntoDocument(app, hubDoc);
+	}
+
+	/**
+	 * A spell dropped on a prepared slot (from the Spell Preparation window,
+	 * whose rows publish `{type: "Item", uuid}`) — port of the character
+	 * sheet's `_onSortItem` slot branch: `collection.prepareSpell(spell,
+	 * groupId, slotId)`, which itself refuses cantrip/rank mismatches with
+	 * the system's own warning and keeps the slot's expended state. Only
+	 * spells already in THIS entry's collection are accepted.
+	 */
+	static async _dropSpellOnSlot(actor, entryId, groupIdRaw, slotIdRaw, event) {
+		if (!actor || !this._canWrite(actor)) return;
+		const collection = actor.spellcasting?.collections?.get(entryId);
+		const slotId = Number(slotIdRaw);
+		if (!collection?.entry?.isPrepared || !Number.isInteger(slotId)) return;
+		const TextEditorImpl = foundry.applications.ux.TextEditor.implementation;
+		const data = TextEditorImpl.getDragEventData(event);
+		if (data?.type !== "Item" || !data.uuid) return;
+		const dropped = await fromUuid(data.uuid);
+		const spell = dropped?.isOfType?.("spell") && dropped.actor === actor ? collection.get(dropped.id) : null;
+		if (!spell) {
+			ui.notifications.warn(Manager.localize("partyHub.dropSpellInvalid"));
+			return;
+		}
+		const groupId = groupIdRaw === "cantrips" ? "cantrips" : Number(groupIdRaw);
+		try {
+			await collection.prepareSpell(spell, groupId, slotId);
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub prepare spell failed`, error);
+			ui.notifications.error(error?.message ?? String(error));
+		}
 	}
 
 	/** Sheet's cast-spell: the entry casts at the slot's rank (uses the slot / focus point / innate use). */
@@ -1249,7 +1514,96 @@ export class PartyHubTool {
 		if (!SIDES.includes(side)) return;
 		this._sidePanels[side] = panel ?? null;
 		if (panel === "coins") this._coinDrafts[side] = this._newCoinDraft();
+		if (panel === "trade") (this._tradeDrafts ??= {})[side] = { target: "" };
 		this._renderNow();
+	}
+
+	/* -------------------------------------------- */
+	/*  Request Trade (pf2e's native trade window)  */
+	/* -------------------------------------------- */
+
+	/**
+	 * Party members this character can trade with: the pf2e Party's
+	 * characters/NPCs (fallback: player-owned characters), never the character
+	 * itself. `available` mirrors what the native request needs: another
+	 * active user who owns the partner (players first, a GM as fallback —
+	 * the same pick as the Actors sidebar's Request Trade).
+	 */
+	static _tradePartners(actor) {
+		const party = game.actors.party;
+		const members = party?.members?.length
+			? party.members.filter((m) => m?.isOfType?.("character", "npc"))
+			: game.actors.filter((a) => a.isOfType("character") && a.hasPlayerOwner);
+		return members
+			.filter((m) => m.id !== actor.id && m.uuid !== actor.uuid)
+			.map((m) => {
+				const available = game.users.some((u) => u.active && !u.isSelf && m.testUserPermission(u, "OWNER"));
+				return { id: m.id, name: m.name, available };
+			})
+			.sort((a, b) => a.name.localeCompare(b.name, game.i18n.lang));
+	}
+
+	/**
+	 * Start pf2e's native trade with the chosen partner. pf2e's TradeDialog is
+	 * NOT exported, so this runs the Actors sidebar's own "Request Trade"
+	 * context-menu action (ActorDirectoryPF2e#_getEntryContextOptions). That
+	 * action takes "self" from the single controlled token, else the user's
+	 * assigned character — both are pointed at this column's character for
+	 * the one SYNCHRONOUS call (the trade args are built before its first
+	 * await) and restored right after. Everything else (canTrade, reach
+	 * enforcement, the partner's prompt, the trade window) is the system's.
+	 */
+	static async _requestTrade(side) {
+		const actor = this._assignedActor(side);
+		const targetId = this._tradeDrafts?.[side]?.target;
+		const target = targetId ? game.actors.get(targetId) : null;
+		if (!actor || !this._canWrite(actor)) return;
+		if (!target) {
+			ui.notifications.warn(Manager.localize("partyHub.trade.pick"));
+			return;
+		}
+		if (!this._tradePartners(actor).find((p) => p.id === target.id)?.available) {
+			ui.notifications.warn(Manager.localize("partyHub.trade.offline", { name: target.name }));
+			return;
+		}
+		if (foundry.applications.instances.has("trade-dialog")) {
+			ui.notifications.warn(Manager.localize("partyHub.trade.busy"));
+			return;
+		}
+		const menuLabel = game.i18n.localize("PF2E.TradeDialog.Request.MenuLabel");
+		const option = ui.actors?._getEntryContextOptions?.()?.find(
+			(o) => o?.label === menuLabel || o?.label === "PF2E.TradeDialog.Request.MenuLabel" || String(o?.icon ?? "").includes("money-bill-transfer")
+		);
+		if (typeof option?.onClick !== "function") {
+			ui.notifications.warn(Manager.localize("partyHub.trade.unavailable"));
+			return;
+		}
+		this._setSidePanel(side, null);
+		const hubDoc = this._window?.element?.ownerDocument;
+		const user = game.user;
+		const layer = canvas?.tokens ?? null;
+		const characterDesc = Object.getOwnPropertyDescriptor(user, "character");
+		const controlledDesc = layer ? Object.getOwnPropertyDescriptor(layer, "controlled") : undefined;
+		try {
+			Object.defineProperty(user, "character", { get: () => actor, configurable: true, enumerable: true });
+			if (layer) Object.defineProperty(layer, "controlled", { get: () => [], configurable: true });
+			option.onClick(null, { dataset: { entryId: target.id } });
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub request trade failed`, error);
+			ui.notifications.error(error?.message ?? String(error));
+		} finally {
+			if (characterDesc) Object.defineProperty(user, "character", characterDesc);
+			else delete user.character;
+			if (layer) {
+				if (controlledDesc) Object.defineProperty(layer, "controlled", controlledDesc);
+				else delete layer.controlled;
+			}
+		}
+		// Popped-out hub: bring the trade window (opens once the partner
+		// accepts, up to ~35 s) into the popout like the dailies window.
+		if (!hubDoc || hubDoc === document) return;
+		const app = await this._waitForApp("trade-dialog", 40000);
+		if (app) this._moveIntoDocument(app, hubDoc);
 	}
 
 	/** Re-render even if a live-update guard would skip it (explicit user action). */
@@ -1283,6 +1637,20 @@ export class PartyHubTool {
 	/** Context for a column's panel (replaces the column body). */
 	static _panelContext(side, actor) {
 		const panel = this._sidePanels[side];
+		if (panel === "trade") {
+			const draft = ((this._tradeDrafts ??= {})[side] ??= { target: "" });
+			const partners = actor ? this._tradePartners(actor) : [];
+			return {
+				trade: true,
+				title: game.i18n.localize("PF2E.TradeDialog.Request.MenuLabel"),
+				prompt: Manager.localize("partyHub.trade.prompt"),
+				none: Manager.localize("partyHub.trade.none"),
+				choose: Manager.localize("partyHub.trade.choose"),
+				offlineTag: Manager.localize("partyHub.trade.offlineTag"),
+				partners: partners.map((p) => ({ ...p, selected: p.id === draft.target })),
+				canSubmit: partners.some((p) => p.id === draft.target && p.available)
+			};
+		}
 		if (panel === "rest") {
 			return {
 				rest: true,
@@ -1356,6 +1724,54 @@ export class PartyHubTool {
 			ui.notifications.error(error?.message ?? String(error));
 		} finally {
 			this._coinBusy[side] = false;
+		}
+	}
+
+	/**
+	 * Item dropped on the Inventory tab — the character sheet's own drop path
+	 * (`ActorSheetPF2e#_onDropItem`, called on the constructed-but-unrendered
+	 * sheet with the already-parsed drag data): items from the sidebar or a
+	 * compendium are created (compendium physical items sized for the actor),
+	 * items from another actor are MOVED with the system's quantity dialog
+	 * (`moveItemBetweenActors`), and a drop on a container row
+	 * (`li[data-is-container][data-item-id]`) stows it inside. Only physical
+	 * items are accepted here (it's the inventory).
+	 *
+	 * The character's OWN items (dragged from the hub's rows): dropped on a
+	 * container row (or any row inside it) → stowed in that container;
+	 * dropped anywhere else while inside a container → taken out. Both via
+	 * the system's `actor.stowOrUnstow(item, container | null)` (the same
+	 * call the sheet's inventory drop uses; it refuses container cycles).
+	 */
+	static async _dropIntoInventory(actor, event, data, containerId = null) {
+		if (!actor || !this._canWrite(actor)) return;
+		if (data?.type !== "Item" || !data.uuid) return;
+		try {
+			const item = await fromUuid(data.uuid);
+			if (!item) return;
+			if (!item.isOfType?.("physical")) {
+				ui.notifications.warn(Manager.localize("partyHub.dropNotPhysical"));
+				return;
+			}
+			if (item.actor?.uuid === actor.uuid) {
+				const container = containerId ? actor.items.get(containerId) : null;
+				const current = item.system?.containerId ?? null;
+				if (container && container.id !== item.id && container.isOfType?.("backpack")) {
+					if (current !== container.id) await actor.stowOrUnstow(item, container);
+				} else if (!container && current) {
+					await actor.stowOrUnstow(item, null);
+				}
+				return;
+			}
+			const sheet = actor.sheet;
+			if (typeof sheet?._onDropItem !== "function") {
+				ui.notifications.warn(Manager.localize("partyHub.sheetActionUnavailable"));
+				return;
+			}
+			await sheet._onDropItem(event, data);
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub inventory drop failed`, error);
+			ui.notifications.error(error?.message ?? String(error));
 		}
 	}
 
@@ -1693,6 +2109,18 @@ export class PartyHubTool {
 			slotsMax: Manager.localize("partyHub.slotsMax"),
 			addCoins: game.i18n.localize("PF2E.AddCoinsTitle"),
 			removeCoins: game.i18n.localize("PF2E.RemoveCoinsTitle"),
+			requestTrade: game.i18n.localize("PF2E.TradeDialog.Request.MenuLabel"),
+			spellPreparation: game.i18n.localize("PF2E.ToggleSpellVisibilityTitle"),
+			coreSkills: game.i18n.localize("PF2E.CoreSkillsHeader"),
+			loreSkills: game.i18n.localize("PF2E.LoreSkillsHeader"),
+			attackProficiencies: game.i18n.localize("PF2E.Actor.Character.Proficiency.Attack.Title"),
+			defenseProficiencies: game.i18n.localize("PF2E.Actor.Character.Proficiency.Defense.Title"),
+			spellsHeader: game.i18n.localize("PF2E.Item.Spell.Plural"),
+			classDCs: game.i18n.localize("PF2E.Actor.Character.ClassDC.Plural"),
+			add: game.i18n.localize("PF2E.AddShortLabel"),
+			createSkill: game.i18n.localize("PF2E.CreateSkillTitle"),
+			addCombatProficiency: game.i18n.localize("PF2E.AddCombatProficiency.Title"),
+			deleteItem: game.i18n.localize("PF2E.DeleteItemTitle"),
 			feet: game.i18n.localize("PF2E.TravelSpeed.FeetAcronym"),
 			perception: game.i18n.localize("PF2E.PerceptionLabel"),
 			initiative: game.i18n.localize("PF2E.InitiativeLabel"),
@@ -1871,6 +2299,15 @@ class PartyHubWindow extends rememberWindowPosition(
 			const side = panelEl.closest("[data-side]")?.dataset.side;
 			const draft = PartyHubTool._coinDrafts[side];
 			panelEl.querySelector("[data-ph-rest-yes]")?.addEventListener("click", () => PartyHubTool._confirmRest(side));
+			// Trade: keep the pick in the draft (live re-renders never reset it).
+			panelEl.querySelector("select[data-ph-trade-target]")?.addEventListener("change", (event) => {
+				(PartyHubTool._tradeDrafts ??= {})[side] = { target: event.currentTarget.value };
+				PartyHubTool._renderNow();
+			});
+			panelEl.querySelector("[data-ph-trade-submit]")?.addEventListener("click", (event) => {
+				event.preventDefault();
+				PartyHubTool._requestTrade(side);
+			});
 			panelEl.querySelectorAll("[data-ph-panel-back]").forEach((el) =>
 				el.addEventListener("click", () => PartyHubTool._setSidePanel(side, null))
 			);
@@ -1913,6 +2350,112 @@ class PartyHubWindow extends rememberWindowPosition(
 			btn.addEventListener("click", () => PartyHubTool._setSidePanel(side, "coins"));
 		});
 
+		// Skills tab — the sheet's Proficiencies tab controls.
+		root.querySelectorAll("[data-ph-skills]").forEach((block) => {
+			const actor = game.actors.get(block.closest("[data-actor-id]")?.dataset.actorId);
+			if (!actor) return;
+			const blurOnEnter = (input) =>
+				input.addEventListener("keydown", (event) => {
+					if (event.key === "Enter") {
+						event.preventDefault();
+						input.blur();
+					}
+				});
+			// d20 / modifier → the sheet's roll-check.
+			block.querySelectorAll("[data-ph-skill-roll]").forEach((el) =>
+				el.addEventListener("click", (event) =>
+					actor.getStatistic?.(el.dataset.phSkillRoll)?.roll(PartyHubTool._rollParams(event))
+				)
+			);
+			// Core skill rank (sheet: system.skills.<key>.rank).
+			block.querySelectorAll("select[data-ph-skill-rank]").forEach((select) =>
+				select.addEventListener("change", () =>
+					actor.update({ [`system.skills.${select.dataset.phSkillRank}.rank`]: Number(select.value) || 0 })
+				)
+			);
+			// Lore item rank / name (sheet: item system.proficient.value / name).
+			block.querySelectorAll("select[data-ph-lore-rank]").forEach((select) =>
+				select.addEventListener("change", () =>
+					actor.items.get(select.dataset.phLoreRank)?.update({ "system.proficient.value": Number(select.value) || 0 })
+				)
+			);
+			block.querySelectorAll("input[data-ph-lore-name]").forEach((input) => {
+				blurOnEnter(input);
+				input.addEventListener("change", () => {
+					const name = input.value.trim();
+					if (name) actor.items.get(input.dataset.phLoreName)?.update({ name });
+				});
+			});
+			// Custom attack proficiency rank (sheet: system.proficiencies.attacks.<key>.rank).
+			block.querySelectorAll("select[data-ph-attack-rank]").forEach((select) =>
+				select.addEventListener("change", () =>
+					actor.update({ [`system.proficiencies.attacks.${select.dataset.phAttackRank}.rank`]: Number(select.value) || 0 })
+				)
+			);
+			// Add / delete — the sheet's own handlers (they open the system dialogs).
+			block.querySelector("[data-ph-lore-add]")?.addEventListener("click", () =>
+				PartyHubTool._sheetAction(actor, "create-item", { targetData: { type: "lore" } })
+			);
+			block.querySelectorAll("[data-ph-lore-delete]").forEach((el) =>
+				el.addEventListener("click", () =>
+					PartyHubTool._sheetAction(actor, "delete-item", { holderData: { itemId: el.dataset.phLoreDelete } })
+				)
+			);
+			block.querySelector("[data-ph-attack-add]")?.addEventListener("click", () =>
+				PartyHubTool._sheetAction(actor, "add-attack-proficiency")
+			);
+			block.querySelectorAll("[data-ph-attack-delete]").forEach((el) =>
+				el.addEventListener("click", () =>
+					PartyHubTool._sheetAction(actor, "delete-attack-proficiency", { holderData: { slug: el.dataset.phAttackDelete } })
+				)
+			);
+		});
+
+		// Inventory tab accepts dropped items (sidebar, compendium, other actors).
+		root.querySelectorAll("[data-ph-inv-drop]").forEach((zone) => {
+			const actor = game.actors.get(zone.closest("[data-actor-id]")?.dataset.actorId);
+			if (!actor) return;
+			zone.addEventListener("dragover", (event) => {
+				event.preventDefault();
+				zone.classList.add("ph-inv-drop-active");
+				zone.querySelectorAll(".ph-inv-container.ph-drop-target").forEach((el) => el.classList.remove("ph-drop-target"));
+				event.target.closest?.("[data-is-container]")?.classList.add("ph-drop-target");
+			});
+			zone.addEventListener("dragleave", (event) => {
+				if (zone.contains(event.relatedTarget)) return;
+				zone.classList.remove("ph-inv-drop-active");
+				zone.querySelectorAll(".ph-drop-target").forEach((el) => el.classList.remove("ph-drop-target"));
+			});
+			zone.addEventListener("drop", (event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				zone.classList.remove("ph-inv-drop-active");
+				zone.querySelectorAll(".ph-drop-target").forEach((el) => el.classList.remove("ph-drop-target"));
+				// Read the drag data and the container under the cursor NOW:
+				// dataTransfer is unreadable after this handler returns, and a
+				// live re-render may replace the rows meanwhile.
+				const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
+				const containerId = event.target.closest?.("[data-is-container]")?.dataset.itemId ?? null;
+				PartyHubTool._dropIntoInventory(actor, event, data, containerId);
+			});
+			// Own rows are draggable: into a backpack, out of it, or onto other sheets.
+			zone.querySelectorAll("[data-ph-inv-drag]").forEach((line) => {
+				line.addEventListener("dragstart", (event) => {
+					event.stopPropagation();
+					const item = actor.items.get(line.closest("[data-ph-inv-item]")?.dataset.phInvItem);
+					if (!item || !event.dataTransfer) return;
+					event.dataTransfer.setData("text/plain", JSON.stringify(item.toDragData()));
+					event.dataTransfer.effectAllowed = "copyMove";
+				});
+			});
+		});
+
+		// Inventory "Request Trade" → that column's trade panel.
+		root.querySelectorAll("[data-ph-trade-open]").forEach((btn) => {
+			const side = btn.closest("[data-side]")?.dataset.side;
+			btn.addEventListener("click", () => PartyHubTool._setSidePanel(side, "trade"));
+		});
+
 		// Per-column tab buttons (Actions | Inventory).
 		root.querySelectorAll("[data-ph-tab]").forEach((btn) => {
 			const side = btn.closest("[data-side]")?.dataset.side;
@@ -1927,6 +2470,13 @@ class PartyHubWindow extends rememberWindowPosition(
 			const own = (sel) => [...rowEl.querySelectorAll(sel)].filter((el) => el.closest("[data-ph-inv-item]") === rowEl);
 			own("[data-ph-inv-chat]").forEach((el) => el.addEventListener("click", (event) => item()?.toMessage(event)));
 			own("[data-ph-inv-sheet]").forEach((el) => el.addEventListener("click", () => item()?.sheet.render(true)));
+			// Trash can → the sheet's own delete-item (its confirm dialog; Shift skips it).
+			own("[data-ph-inv-delete]").forEach((el) =>
+				el.addEventListener("click", (event) => {
+					if (!item()) return;
+					PartyHubTool._sheetAction(actor, "delete-item", { holderData: { itemId }, shiftKey: event.shiftKey });
+				})
+			);
 			own("[data-ph-qty]").forEach((el) =>
 				el.addEventListener("click", (event) =>
 					PartyHubTool._adjustQuantity(actor, itemId, el.dataset.phQty === "dec" ? -1 : 1, event)
@@ -1965,6 +2515,27 @@ class PartyHubWindow extends rememberWindowPosition(
 			entryEl.querySelector("[data-ph-spell-attack]")?.addEventListener("click", (event) => {
 				const slug = event.currentTarget.dataset.phSpellAttack;
 				actor?.getStatistic?.(slug)?.roll(PartyHubTool._rollParams(event));
+			});
+			entryEl.querySelector("[data-ph-spell-prepare]")?.addEventListener("click", () =>
+				PartyHubTool._openSpellPreparation(actor, entryId)
+			);
+			// Prepared slots (filled and empty) accept spells dragged from the
+			// Spell Preparation window — the sheet's drop-on-slot behavior.
+			entryEl.querySelectorAll("[data-ph-slot-drop]").forEach((slotEl) => {
+				slotEl.addEventListener("dragover", (event) => {
+					event.preventDefault();
+					if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+					slotEl.classList.add("ph-drop-target");
+				});
+				slotEl.addEventListener("dragleave", (event) => {
+					if (!slotEl.contains(event.relatedTarget)) slotEl.classList.remove("ph-drop-target");
+				});
+				slotEl.addEventListener("drop", (event) => {
+					event.preventDefault();
+					event.stopPropagation();
+					slotEl.classList.remove("ph-drop-target");
+					PartyHubTool._dropSpellOnSlot(actor, entryId, slotEl.dataset.groupId, slotEl.dataset.slotId, event);
+				});
 			});
 			entryEl.querySelector("[data-ph-focus]")?.addEventListener("click", () => PartyHubTool._adjustResource(actor, "focus", 1));
 			entryEl.querySelector("[data-ph-focus]")?.addEventListener("contextmenu", (event) => {
@@ -2091,6 +2662,19 @@ class PartyHubWindow extends rememberWindowPosition(
 		root.querySelectorAll("[data-ph-assign]").forEach((el) =>
 			el.addEventListener("click", () => PartyHubTool._setView("settings"))
 		);
+
+		// Roll-option toggles: the sheet's `ul[data-option-toggles]` change
+		// listener — checkbox state + selected suboption → toggleRollOption.
+		root.querySelectorAll("[data-ph-toggle]").forEach((row) => {
+			row.addEventListener("change", () => {
+				const actor = game.actors.get(row.closest("[data-actor-id]")?.dataset.actorId);
+				const checkbox = row.querySelector("input[type=checkbox]");
+				const select = row.querySelector("select");
+				const { domain, option, itemId } = row.dataset;
+				if (!actor || !checkbox || !domain || !option) return;
+				actor.toggleRollOption(domain, option, itemId || null, checkbox.checked, select?.value ?? null);
+			});
+		});
 
 		// Attacks: each control re-resolves the LIVE strike from
 		// actor.system.actions and calls exactly what the sheet calls.

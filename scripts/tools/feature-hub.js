@@ -8,6 +8,7 @@ import { EffectAutomatorTool } from "./effect-automator.js";
 import { RangerHubTool } from "./ranger-hub.js";
 import { QuickActionsTool } from "./quick-actions.js";
 import { PartyHubTool } from "./party-hub.js";
+import { JobBoardTool } from "./job-board.js";
 
 const MODULE_ROOT = "modules/pf2e-vibemodulerp";
 
@@ -82,6 +83,14 @@ export class FeatureHubTool {
 			enabled: () => Manager.isEnabled(PartyHubTool.id),
 			visible: () => true,
 			open: () => PartyHubTool._toggleWindow()
+		},
+		{
+			id: "job-board",
+			title: () => Manager.localize("jobBoard.title"),
+			icon: "fa-solid fa-clipboard-list",
+			enabled: () => Manager.isEnabled(JobBoardTool.id),
+			visible: () => true,
+			open: () => JobBoardTool._toggleWindow()
 		},
 		{
 			id: "quick-actions",

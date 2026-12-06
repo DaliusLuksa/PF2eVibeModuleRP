@@ -17,11 +17,10 @@ const CONFIG_PATH = `${MODULE_ROOT}/data/quick-actions.json`;
  * - "[Vibed] Treat Wounds and Battle Medicine" (kind: macro) — the module's
  *   own port (TreatWoundsTool) from the `vibe-macros` pack, resolved
  *   by pack+name, then the recorded compendium UUID. Click executes it.
- * - "Demoralize" (kind: action) — the system's Demoralize action. Click
- *   runs exactly what the action's "Intimidation" inline link runs:
- *   `game.pf2e.actions.demoralize`, fully automatic (roll dialogs hidden
- *   in-memory). Dragging it to the hotbar uses core behavior for Item
- *   drops (a sheet-toggle macro, same as dragging from a compendium).
+ * - "[Vibed] Demoralize" (kind: macro) — the module's DemoralizeTool macro
+ *   from `vibe-macros` (replaced the plain system action entry). The
+ *   `kind: "action"` demoralize branch in `_useAction` stays only for
+ *   configs that still list the system action.
  */
 export class QuickActionsTool {
 	static id = "quick-actions";
@@ -110,9 +109,11 @@ export class QuickActionsTool {
 			},
 			{
 				id: "demoralize",
-				kind: "action",
-				name: "Demoralize",
-				uuid: "Compendium.pf2e.actionspf2e.Item.2u915NdUyQan6uKF",
+				kind: "macro",
+				name: "[Vibed] Demoralize",
+				pack: "pf2e-vibemodulerp.vibe-macros",
+				entryName: "[Vibed] Demoralize",
+				uuid: "Compendium.pf2e-vibemodulerp.vibe-macros.Macro.VibeDemoraliz001",
 				img: "icons/skills/social/intimidation-impressing.webp"
 			}
 		];

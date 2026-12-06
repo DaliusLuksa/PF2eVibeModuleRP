@@ -1,0 +1,152 @@
+{
+  "_help": "Job Board story pools. A job reads: '<who> <from> <verb> <want> because <reason>.' plus an optional detail line. 'who' entries are strings (singular) or { \"name\": \"...\", \"plural\": true }. Templates are keyed by statistic slug (athletics, crafting, will, ...). 'lore' is used for any Lore skill without its own key ({lore} = the Lore's topic, e.g. 'sailing'); a specific Lore can have its own key (e.g. 'sailing-lore'). A template may set its own 'who' / 'from' lists; otherwise the shared pools are used. 'reasons' falls back to the shared 'reasons' pool. Edits need a world reload.",
+  "who": [
+    "A retired sea captain",
+    "The widow Halvarsen",
+    "A nervous young noble",
+    "The harbormaster",
+    "Brother Tomas of the chapel",
+    "A traveling spice merchant",
+    "The town's only cartographer",
+    "Old Mirela, the hedge witch,",
+    "A halfling innkeeper",
+    "The captain of the watch",
+    "A dwarven brewmaster",
+    "An elderly bookbinder",
+    "A gnome inventor",
+    "The guild of candlemakers",
+    { "name": "The Bitterfang goblins", "plural": true },
+    { "name": "Two feuding farmers", "plural": true },
+    { "name": "The miners", "plural": true },
+    { "name": "The orphans of St. Avina's", "plural": true },
+    "A caravan master",
+    "A minor baroness",
+    "The village elder",
+    "A down-on-his-luck bard",
+    "A very polite ghoul",
+    "The temple's head priestess"
+  ],
+  "from": [
+    "from the docks ward",
+    "from the hill tower",
+    "from a cave east of town",
+    "from the old mill",
+    "from the merchants' quarter",
+    "from across the river",
+    "from the Rusty Tankard",
+    "from the next village over",
+    "from the high street",
+    "from the abandoned lighthouse",
+    "from the market square",
+    "from the edge of the woods",
+    "",
+    ""
+  ],
+  "verbs": ["needs", "wants", "is looking for", "seeks"],
+  "reasons": [
+    "nobody else in town will do it",
+    "the last person hired never came back to finish",
+    "a deadline is coming fast",
+    "the pay was already promised to someone who left",
+    "a rival must not find out",
+    "it has to be done before the festival",
+    "the regular help fell ill"
+  ],
+  "details": [
+    "Pay is fair. The work is honest. Mostly.",
+    "Ask at the bar for directions.",
+    "No questions asked, no questions answered.",
+    "Meals included.",
+    "Bring your own gloves.",
+    "Serious applicants only.",
+    "Discretion appreciated."
+  ],
+  "templates": {
+    "acrobatics": [
+      { "title": "Rooftop repairs", "want": "someone nimble to fix slate shingles on a steep, slippery roof", "reasons": ["the ladder isn't long enough", "the roofer fell off last week"] },
+      { "title": "Circus stand-in", "want": "a tumbler to fill in at the traveling circus", "reasons": ["their star acrobat sprained an ankle", "the crowd is already paid for"] }
+    ],
+    "arcana": [
+      { "title": "Rune check", "want": "an expert eye to check the wards on a warehouse", "reasons": ["something keeps slipping past them at night", "insurance requires it"] },
+      { "title": "Tutor wanted", "want": "a patient tutor for a hopeless magic student", "reasons": ["the academy exams are in a month", "the last tutor quit in tears"] }
+    ],
+    "athletics": [
+      { "title": "Haul the new bell", "want": "strong backs to haul a new bell up the chapel tower", "reasons": ["the ropes snapped twice already", "the old bell cracked during a storm"] },
+      { "title": "Dockside loading", "want": "extra hands to unload heavy crates at the pier", "reasons": ["three ships came in at once", "the dockhands are on strike"] },
+      { "title": "Clear the road", "want": "help moving fallen trees off the trade road", "reasons": ["a storm brought half the forest down", "the caravans can't get through"] }
+    ],
+    "crafting": [
+      { "title": "Broken cart", "want": "a skilled hand to fix a broken wagon axle", "reasons": ["the caravan leaves soon", "the blacksmith is out of town"] },
+      { "title": "Festival stalls", "want": "a builder for festival stalls and stages", "reasons": ["the festival opens in a few days", "last year's stalls collapsed"] }
+    ],
+    "deception": [
+      { "title": "Stand-in noble", "want": "a convincing look-alike to attend a boring banquet", "reasons": ["the real noble would rather go fishing", "an unwanted suitor will be there"] },
+      { "title": "Mystery shopper", "want": "someone to pose as a rich buyer and test a shop's honesty", "reasons": ["they suspect their clerk is cheating customers", "a rival shop is spreading rumors"] }
+    ],
+    "diplomacy": [
+      { "title": "Settle a feud", "want": "a fair voice to settle a dispute over a fence line", "reasons": ["it nearly came to pitchforks last week", "the magistrate refuses to get involved"] },
+      { "title": "Trade talks", "want": "a negotiator for a tricky deal with dwarven traders", "reasons": ["the last talks ended in shouting", "they only speak to outsiders they trust"] }
+    ],
+    "intimidation": [
+      { "title": "Escort for a trade", "want": "a scary face to stand guard during a trade", "reasons": ["the other side brought a troll last time", "they don't trust the other side one bit"] },
+      { "title": "Debt collection", "want": "someone persuasive to collect an overdue debt", "reasons": ["the debtor keeps laughing them off", "the rent is due"] }
+    ],
+    "medicine": [
+      { "title": "Sickhouse shifts", "want": "steady hands for the fever ward", "reasons": ["a fever is spreading through the docks", "the healers are exhausted"] },
+      { "title": "Midwife's helper", "want": "an assistant for a busy midwife", "reasons": ["half the village is expecting at once", "her apprentice ran off with a sailor"] }
+    ],
+    "nature": [
+      { "title": "Herb gathering", "want": "a forager to gather rare herbs from the marsh", "reasons": ["the apothecary has run dry", "the herbs only bloom this week"] },
+      { "title": "Sick livestock", "want": "someone who knows animals to tend a sick herd", "reasons": ["the cows stopped giving milk", "the shepherd thinks it's a curse"] }
+    ],
+    "occultism": [
+      { "title": "Haunted heirloom", "want": "an expert to study a cursed-looking family heirloom", "reasons": ["it hums at night", "the family wants to sell it"] },
+      { "title": "Strange symbols", "want": "a scholar to decipher symbols found in a cellar", "reasons": ["they appeared overnight", "the builders refuse to keep digging"] }
+    ],
+    "performance": [
+      { "title": "Stage fright", "want": "a performer to fill the evening at the tavern", "reasons": ["the headliner lost her voice", "a famous critic is in town"] },
+      { "title": "Wedding music", "want": "musicians for a wedding feast", "reasons": ["the hired band is stuck in the mud two towns over", "the bride's mother insists on dancing"] }
+    ],
+    "religion": [
+      { "title": "Temple duties", "want": "a devout helper to lead the evening prayers", "reasons": ["the priest has fallen ill", "pilgrims are arriving early"] },
+      { "title": "Blessing the fields", "want": "someone to perform the harvest blessing", "reasons": ["the usual priest is away", "the crops are failing"] }
+    ],
+    "society": [
+      { "title": "Ledger copying", "want": "a careful scribe to copy and check old ledgers", "reasons": ["the auditor arrives soon", "the original books are falling apart"] },
+      { "title": "Etiquette lessons", "want": "a teacher to prepare a farmer's son for high society", "reasons": ["he is marrying into nobility next month", "he ate the table decorations last time"] }
+    ],
+    "stealth": [
+      { "title": "Quiet watch", "want": "someone unseen to watch a warehouse at night", "reasons": ["goods keep vanishing", "the guards fall asleep on duty"] },
+      { "title": "Surprise party", "want": "a sneaky helper to set up a surprise party", "reasons": ["the guest of honor is suspicious of everything", "last year's surprise was ruined"] }
+    ],
+    "survival": [
+      { "title": "Trail guide", "want": "a guide to lead a group through the hills", "reasons": ["the old trail washed away", "their last guide got them lost for a week"] },
+      { "title": "Hunting party", "want": "a hunter to bring back meat for a feast", "reasons": ["the larder is empty", "the lord's guests arrive soon"] }
+    ],
+    "thievery": [
+      { "title": "Locked out", "want": "nimble fingers to open an old strongbox", "reasons": ["the key was lost decades ago", "the locksmith wants too much"] },
+      { "title": "Security test", "want": "someone to test how easy their shop is to rob", "reasons": ["there was a break-in next door", "the insurance man insists"] }
+    ],
+    "perception": [
+      { "title": "Lookout duty", "want": "sharp eyes on the town wall overnight", "reasons": ["strange lights were seen in the hills", "the watch is short-handed"] },
+      { "title": "Find the leak", "want": "someone with a keen eye to find a leak in the brewery", "reasons": ["the beer keeps tasting of mud", "the floor is always wet"] }
+    ],
+    "fortitude": [
+      { "title": "Brew tasting", "want": "a sturdy taster for a new, very strong brew", "reasons": ["the last taster is still asleep", "it needs to be ready for the fair"] },
+      { "title": "Mine shift", "want": "a hardy worker for a long shift in a hot, dusty mine", "reasons": ["a new seam was found", "half the crew has the cough"] }
+    ],
+    "reflex": [
+      { "title": "Fruit catcher", "want": "quick hands to catch fruit shaken from tall trees", "reasons": ["the orchard is overripe", "the ladders are all broken"] },
+      { "title": "Training dummy", "want": "a nimble volunteer for the fencing school to practice against", "reasons": ["the students keep hitting the wooden dummy too easily", "a tournament is coming up"] }
+    ],
+    "will": [
+      { "title": "Volunteers wanted", "want": "a brave volunteer to sit through test castings of new spells", "who": ["The local wizard", "Old Mirela, the hedge witch,", "An apprentice of the Arcane Lodge"], "reasons": ["a new ward against mind magic needs testing", "the last volunteer \"only\" forgot their name for a day"] },
+      { "title": "Night at the manor", "want": "someone with a steady mind to spend a night in a haunted manor", "reasons": ["buyers won't come near it", "it has to be declared safe before the sale"] }
+    ],
+    "lore": [
+      { "title": "Expert advice", "want": "someone who knows {lore} for a few days of work", "reasons": ["nobody in town knows the first thing about it", "an important deal depends on it"] },
+      { "title": "Settle an argument", "want": "an expert in {lore} to settle a heated argument", "reasons": ["a bet has gotten out of hand", "the whole tavern took sides"] },
+      { "title": "Teach the basics", "want": "a teacher to explain {lore} to a group of eager youngsters", "reasons": ["their old teacher retired", "they start an apprenticeship soon"] }
+    ]
+  }
+}

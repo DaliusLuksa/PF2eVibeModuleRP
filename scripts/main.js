@@ -18,6 +18,7 @@ import { FrightenedDecayTool } from "./tools/frightened-decay.js";
 import { DyingAutomationTool } from "./tools/dying-automation.js";
 import { ShatteringGemTool } from "./tools/shattering-gem.js";
 import { LaughingFitTool } from "./tools/laughing-fit.js";
+import { BlurTool } from "./tools/blur.js";
 import { AreaEffectsTool } from "./tools/area-effects.js";
 import { FeatureHubTool } from "./tools/feature-hub.js";
 import { EffectAutomatorTool } from "./tools/effect-automator.js";
@@ -42,9 +43,14 @@ import { DualShieldsTool } from "./tools/dual-shields.js";
 import { IdentifyItemTool } from "./tools/identify-item.js";
 import { RecallKnowledgeTool } from "./tools/recall-knowledge.js";
 import { ExploitVulnBestiaryTool } from "./tools/exploit-vuln-bestiary.js";
+import { SequencerMacroFixTool } from "./tools/sequencer-macro-fix.js";
+import { DemoralizeTool } from "./tools/demoralize.js";
+import { JobBoardTool } from "./tools/job-board.js";
+import { AdvantageousAssaultTool } from "./tools/advantageous-assault.js";
+import { SpellshapeTool } from "./tools/spellshape.js";
 
 Hooks.once("init", () => {
-	Manager.register(TemplateEffectsTool).register(ShieldedArmTool).register(CalmEffectsTool).register(InvisibleTokenTool).register(HideCursorTool).register(SpellShieldTrackerTool).register(AttributeRollTool).register(PopoutInitiativeTool).register(PopoutSortableRepairTool).register(VolumePersistenceTool).register(SustainReminderTool).register(EffectAnimationTool).register(ActionTrackerTool).register(RollCounterTool).register(ClearTurnTargetsTool).register(FrightenedDecayTool).register(DyingAutomationTool).register(ShatteringGemTool).register(LaughingFitTool).register(AreaEffectsTool).register(FeatureHubTool).register(EffectAutomatorTool).register(LightTetherTool).register(FlankingOffGuardTool).register(HandlebarsFixTool).register(InstantHiddenRollsTool).register(MonkFlurryTool).register(CalendariaCombatClockTool).register(TimedRegenerationTool).register(TraitPropagationTool).register(RangerHubTool).register(RangerFlurryTool).register(RangerHuntPreyTool).register(QuickActionsTool).register(GuardianStancesTool).register(TreatWoundsTool).register(PartyHubTool).register(EarnIncomeTool).register(LootDistributorTool).register(DualShieldsTool).register(IdentifyItemTool).register(RecallKnowledgeTool).register(ExploitVulnBestiaryTool).registerSettings();
+	Manager.register(TemplateEffectsTool).register(ShieldedArmTool).register(CalmEffectsTool).register(InvisibleTokenTool).register(HideCursorTool).register(SpellShieldTrackerTool).register(AttributeRollTool).register(PopoutInitiativeTool).register(PopoutSortableRepairTool).register(VolumePersistenceTool).register(SustainReminderTool).register(EffectAnimationTool).register(ActionTrackerTool).register(RollCounterTool).register(ClearTurnTargetsTool).register(FrightenedDecayTool).register(DyingAutomationTool).register(ShatteringGemTool).register(LaughingFitTool).register(BlurTool).register(AreaEffectsTool).register(FeatureHubTool).register(EffectAutomatorTool).register(LightTetherTool).register(FlankingOffGuardTool).register(HandlebarsFixTool).register(InstantHiddenRollsTool).register(MonkFlurryTool).register(CalendariaCombatClockTool).register(TimedRegenerationTool).register(TraitPropagationTool).register(RangerHubTool).register(RangerFlurryTool).register(RangerHuntPreyTool).register(QuickActionsTool).register(GuardianStancesTool).register(TreatWoundsTool).register(PartyHubTool).register(EarnIncomeTool).register(LootDistributorTool).register(DualShieldsTool).register(IdentifyItemTool).register(RecallKnowledgeTool).register(ExploitVulnBestiaryTool).register(SequencerMacroFixTool).register(DemoralizeTool).register(JobBoardTool).register(AdvantageousAssaultTool).register(SpellshapeTool).registerSettings();
 	Manager.initialize();
 	Manager.boot();
 });
