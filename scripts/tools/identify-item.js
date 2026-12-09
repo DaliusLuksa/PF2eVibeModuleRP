@@ -5,6 +5,8 @@ const WINDOW_ID = "vibe-identify-item";
 const WINDOW_TEMPLATE = `${MODULE_ROOT}/templates/identify-item.hbs`;
 const CHAT_TEMPLATE = `${MODULE_ROOT}/templates/identify-item-chat.hbs`;
 const ATTEMPT_SECONDS = 600;
+/** Item flag holding failed attempts: `{ <actorId>: {name, time} }` (time = world time in seconds). */
+const FAILURES_FLAG = "identifyFailures";
 
 /* Ports of pf2e's private DC helpers (pf2e.mjs ~16824-16958, 8.7.1). */
 const DC_ADJUSTMENTS = new Map([
@@ -57,6 +59,79 @@ export class IdentifyItemTool {
 			if (!mod.api) mod.api = {};
 			mod.api.identifyItem = (item) => this.execute(item);
 		} catch {}
+	}
+
+	static ready() {
+		// However the item gets identified (this macro, the system's Identify button, ...),
+		// its failed-attempt record is no longer needed.
+		Hooks.on("updateItem", (item, change) => {
+			if (!game.user.isActiveGM || !Manager.isEnabled(this.id)) return;
+			if (foundry.utils.getProperty(change, "system.identification.status") !== "identified") return;
+			if (item.getFlag(Manager.id, FAILURES_FLAG) === undefined) return;
+			item.unsetFlag(Manager.id, FAILURES_FLAG).catch((error) =>
+				console.warn(`${Manager.id} | identify-item could not clear failed attempts on ${item.uuid}`, error)
+			);
+		});
+	}
+
+	/* -------------------------------------------- */
+	/*  Failed attempts (1 day lockout)             */
+	/* -------------------------------------------- */
+
+	/** Seconds in one day of the active calendar (Calendaria drives game.time). */
+	static _daySeconds() {
+		const days = game.time?.calendar?.days;
+		const seconds = (days?.hoursPerDay ?? 24) * (days?.minutesPerHour ?? 60) * (days?.secondsPerMinute ?? 60);
+		return seconds > 0 ? seconds : 86400;
+	}
+
+	/** World time → "D MMMM, Y HH:mm" via Calendaria, else the core calendar. */
+	static formatTime(time) {
+		try {
+			const api = globalThis.CALENDARIA?.api;
+			if (api?.timestampToDate && api?.formatDate) {
+				const date = api.timestampToDate(time);
+				if (date) return `${api.formatDate(date, "dateLong")} ${api.formatDate(date, "time24")}`.trim();
+			}
+		} catch (error) {
+			console.warn(`${Manager.id} | identify-item Calendaria date formatting failed`, error);
+		}
+		try {
+			return game.time.calendar.format(time);
+		} catch {
+			return `${Math.round(time)}s`;
+		}
+	}
+
+	static failures(item) {
+		const data = item?.getFlag?.(Manager.id, FAILURES_FLAG);
+		return data && typeof data === "object" ? data : {};
+	}
+
+	/** The actor's failed attempt that still blocks a retry, with its unlock time, or null. */
+	static lockout(item, actor, now = game.time.worldTime) {
+		const entry = this.failures(item)[actor.id];
+		if (!entry || !Number.isFinite(entry.time)) return null;
+		const until = entry.time + this._daySeconds();
+		return now < until ? { time: entry.time, until } : null;
+	}
+
+	/** Adds the new failures and drops expired entries. */
+	static async _saveFailures(item, newFailures) {
+		const now = game.time.worldTime;
+		const day = this._daySeconds();
+		const merged = {};
+		for (const [id, entry] of Object.entries({ ...this.failures(item), ...newFailures })) {
+			if (Number.isFinite(entry?.time) && now < entry.time + day) merged[id] = entry;
+		}
+		// Replace the whole record (a plain setFlag would merge and keep expired keys).
+		if (item.getFlag(Manager.id, FAILURES_FLAG) !== undefined) await item.unsetFlag(Manager.id, FAILURES_FLAG);
+		if (Object.keys(merged).length) await item.setFlag(Manager.id, FAILURES_FLAG, merged);
+	}
+
+	static async clearFailures(item) {
+		if (item?.getFlag(Manager.id, FAILURES_FLAG) === undefined) return;
+		await item.unsetFlag(Manager.id, FAILURES_FLAG);
 	}
 
 	static _t(key, data) {
@@ -244,6 +319,8 @@ export class IdentifyItemTool {
 	static async run(item, actors, { adjustment, skipTime }) {
 		await game.settings.set(Manager.id, `${this.id}.skipTime`, !!skipTime);
 		if (!this.validate(item, { warn: true })) return false;
+		// A character who failed within the last day may not try again yet.
+		actors = actors.filter((actor) => !this.lockout(item, actor));
 		if (!actors.length) {
 			ui.notifications.warn(this._t("notify.noParticipants"));
 			return false;
@@ -269,6 +346,7 @@ export class IdentifyItemTool {
 		const unidentified = { name, img };
 
 		const attempts = [];
+		const newFailures = {};
 		let winner = null;
 		for (const { actor, skill } of queue) {
 			let result = null;
@@ -282,6 +360,8 @@ export class IdentifyItemTool {
 				continue;
 			}
 			const success = result.success;
+			// Failed attempts lock that character out for a day (rolls that errored don't count).
+			if (!success) newFailures[actor.id] = { name: actor.name, time: game.time.worldTime };
 			attempts.push({
 				name: actor.name,
 				img: actor.img,
@@ -330,6 +410,19 @@ export class IdentifyItemTool {
 				console.error(`${Manager.id} | identify-item could not identify/post ${item.uuid}`, error);
 				ui.notifications.error(this._t("notify.identifyFailed"));
 			}
+			// Identified: the failed-attempt record goes away (the updateItem hook does it too).
+			try {
+				await this.clearFailures(item);
+			} catch (error) {
+				console.warn(`${Manager.id} | identify-item could not clear failed attempts`, error);
+			}
+		} else if (Object.keys(newFailures).length) {
+			try {
+				await this._saveFailures(item, newFailures);
+			} catch (error) {
+				console.error(`${Manager.id} | identify-item could not save failed attempts`, error);
+				ui.notifications.error(this._t("notify.saveFailed"));
+			}
 		}
 		return true;
 	}
@@ -364,6 +457,7 @@ class IdentifyItemWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 		position: { width: 420, height: "auto" },
 		actions: {
 			clearItem: IdentifyItemWindow.#onClearItem,
+			clearAttempts: IdentifyItemWindow.#onClearAttempts,
 			start: IdentifyItemWindow.#onStart,
 			postItem: IdentifyItemWindow.#onPostItem,
 			cancel: IdentifyItemWindow.#onCancel
@@ -390,10 +484,17 @@ class IdentifyItemWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 		const context = await super._prepareContext(options);
 		const item = this.item;
 		if (!item) this.itemUuid = null;
-		const candidates = IdentifyItemTool.candidateItems().map((i) => ({
-			uuid: i.uuid,
-			label: `${i.getMystifiedData("unidentified").name} — ${i.getMystifiedData("identified").name} (${i.actor.name})`
-		}));
+		const party = IdentifyItemTool.partyMembers();
+		const now = game.time.worldTime;
+		// Items nobody can try right now stay selectable so the GM can see when each character may retry.
+		const candidates = IdentifyItemTool.candidateItems().map((i) => {
+			const blocked = party.length > 0 && party.every((a) => IdentifyItemTool.lockout(i, a, now));
+			const base = `${i.getMystifiedData("unidentified").name} — ${i.getMystifiedData("identified").name} (${i.actor.name})`;
+			return {
+				uuid: i.uuid,
+				label: blocked ? `${base} ${IdentifyItemTool._t("window.noOneCanTry")}` : base
+			};
+		});
 		if (!item) {
 			return Object.assign(context, { hasItem: false, candidates, busy: this.busy });
 		}
@@ -403,14 +504,22 @@ class IdentifyItemWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 			label: game.i18n.localize(CONFIG.PF2E.skills[slug]?.label ?? slug),
 			dc
 		}));
-		const participants = IdentifyItemTool.partyMembers()
+		const participants = party
 			.map((actor) => {
 				const skill = IdentifyItemTool.bestSkill(actor, dcs);
+				const lock = IdentifyItemTool.lockout(item, actor, now);
 				return {
 					id: actor.id,
 					name: actor.name,
 					img: actor.img,
-					checked: !this.excluded.has(actor.id),
+					locked: !!lock,
+					lockTooltip: lock
+						? IdentifyItemTool._t("window.locked", {
+							failed: IdentifyItemTool.formatTime(lock.time),
+							until: IdentifyItemTool.formatTime(lock.until)
+						})
+						: "",
+					checked: !lock && !this.excluded.has(actor.id),
 					skill: skill
 						? `${skill.label} [${game.i18n.localize(`PF2E.ProficiencyLevel${skill.rank}`)}] ${skill.mod >= 0 ? "+" : ""}${skill.mod} vs DC ${skill.dc}`
 						: "—",
@@ -418,7 +527,9 @@ class IdentifyItemWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 					margin: skill ? skill.mod - skill.dc : -Infinity
 				};
 			})
-			.sort((a, b) => b.margin - a.margin);
+			.sort((a, b) => a.locked - b.locked || b.margin - a.margin);
+		const anyChecked = participants.some((p) => p.checked);
+		const allLocked = participants.length > 0 && participants.every((p) => p.locked);
 		const titleKey = item.isMagical ? "PF2E.identification.IdentifyMagicDCs" : item.isAlchemical ? "PF2E.identification.IdentifyAlchemyDCs" : "PF2E.identification.IdentifyGenericDCs";
 		return Object.assign(context, {
 			hasItem: true,
@@ -434,7 +545,11 @@ class IdentifyItemWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 			rows,
 			adjustments: IdentifyItemTool.adjustmentOptions(this.adjustment),
 			participants,
-			anyChecked: participants.some((p) => p.checked),
+			anyChecked,
+			startBlocked: allLocked
+				? IdentifyItemTool._t("window.everyoneLocked")
+				: !anyChecked ? IdentifyItemTool._t("notify.noParticipants") : "",
+			hasFailures: Object.keys(IdentifyItemTool.failures(item)).length > 0,
 			skipTime: this.skipTime,
 			busy: this.busy
 		});
@@ -448,7 +563,9 @@ class IdentifyItemWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 		this._hookIds = [
 			["createItem", Hooks.on("createItem", rerender)],
 			["updateItem", Hooks.on("updateItem", rerender)],
-			["deleteItem", Hooks.on("deleteItem", rerender)]
+			["deleteItem", Hooks.on("deleteItem", rerender)],
+			// Lockouts expire as world time passes.
+			["updateWorldTime", Hooks.on("updateWorldTime", rerender)]
 		];
 		// Drop target lives on the window content so a drop anywhere loads the item.
 		this.element.addEventListener("dragover", (event) => event.preventDefault());
@@ -513,6 +630,20 @@ class IdentifyItemWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 		this.setItem(null);
 	}
 
+	/** GM override: forget every failed attempt on this item (re-renders via the updateItem hook). */
+	static async #onClearAttempts() {
+		if (this.busy) return;
+		const item = this.item;
+		if (!item) return;
+		try {
+			await IdentifyItemTool.clearFailures(item);
+			ui.notifications.info(IdentifyItemTool._t("notify.attemptsCleared", { name: item.getMystifiedData("unidentified").name }));
+		} catch (error) {
+			console.error(`${Manager.id} | identify-item could not clear failed attempts`, error);
+			ui.notifications.error(IdentifyItemTool._t("notify.saveFailed"));
+		}
+	}
+
 	static #onPostItem(event) {
 		return this.item?.toMessage(event);
 	}
@@ -521,7 +652,7 @@ class IdentifyItemWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 		if (this.busy) return;
 		const item = this.item;
 		if (!item) return;
-		const actors = IdentifyItemTool.partyMembers().filter((a) => !this.excluded.has(a.id));
+		const actors = IdentifyItemTool.partyMembers().filter((a) => !this.excluded.has(a.id) && !IdentifyItemTool.lockout(item, a));
 		this.busy = true;
 		this.render();
 		let done = false;

@@ -37,6 +37,13 @@
       }
     }
   },
+  "Living Terrain": {
+    "window": "persistent",
+    "effects": [],
+    "mode": "inside",
+    "duration": 10,
+    "durationMode": "caster"
+  },
   "Calm": {
     "window": "instant",
     "effects": [

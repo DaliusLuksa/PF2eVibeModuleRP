@@ -45,6 +45,9 @@
             <a class="ph-inv-ctl ph-carry{{#if row.equipped}} active{{/if}}" {{#if canWrite}}data-ph-carry{{/if}} data-tooltip="{{@root.labels.carryMenu}}">
                 {{#if row.carryIcon.hand}}<span class="fa-stack fa-fw fa-2xs"><i class="fa-solid fa-hand-back-fist fa-stack-2x"></i><i class="fa-solid fa-{{row.carryIcon.hands}} fa-inverse fa-stack-1x"></i></span>{{else}}<i class="{{row.carryIcon.icon}} fa-fw"></i>{{/if}}
             </a>
+            {{#if (and canWrite row.damaged)}}
+            <a class="ph-inv-ctl ph-inv-repair" data-ph-inv-repair data-tooltip="{{@root.labels.repairItem}}"><i class="fa-solid fa-hammer fa-fw"></i></a>
+            {{/if}}
             {{#if canWrite}}
             <a class="ph-inv-ctl ph-inv-delete" data-ph-inv-delete data-tooltip="{{@root.labels.deleteItem}}"><i class="fa-solid fa-trash fa-fw"></i></a>
             {{/if}}
@@ -57,7 +60,7 @@
     </div>
     {{/if}}
     {{#if row.contents.length}}
-    <ul class="ph-inv-list ph-inv-contents">
+    <ul class="ph-inv-list ph-inv-contents{{#if row.collapsed}} ph-collapsed{{/if}}">
         {{#each row.contents as |child|}}
         {{> phInvRow row=child canWrite=../canWrite}}
         {{/each}}
@@ -76,6 +79,24 @@
 </div>
 {{#with prof as |p|}}
 <div class="ph-skills" data-ph-skills>
+    {{!-- Attribute Modifiers (sheet's Character tab), 2 columns × 3: Str/Dex/Con | Int/Wis/Cha --}}
+    {{#if p.attributes.length}}
+    <div class="ph-inv-header ph-prof-head"><span class="ph-prof-title">{{@root.labels.attributeModifiers}}</span></div>
+    <ul class="ph-inv-list ph-prof-list ph-attr-list">
+        {{#each p.attributes as |a|}}
+        <li class="ph-inv-item">
+            <div class="ph-inv-line ph-prof-row">
+                <a class="ph-roll-icon" data-ph-attr-roll="{{a.slug}}" data-tooltip="{{a.label}}"><i class="fa-solid fa-dice-d20"></i></a>
+                <a class="ph-prof-mod" data-ph-attr-roll="{{a.slug}}" data-tooltip="{{a.label}}">{{a.mod}}</a>
+                <span class="ph-prof-name">{{a.label}}</span>
+                {{#if a.key}}<i class="fa-solid fa-key ph-attr-key" data-tooltip="{{@root.labels.keyAttribute}}"></i>{{/if}}
+                <span class="ph-attr-abbr">{{a.shortLabel}}</span>
+            </div>
+        </li>
+        {{/each}}
+    </ul>
+    {{/if}}
+
     {{!-- Core Skills --}}
     <div class="ph-inv-header ph-prof-head"><span class="ph-prof-title">{{@root.labels.coreSkills}}</span></div>
     <ul class="ph-inv-list ph-prof-list ph-prof-two-col">
@@ -188,6 +209,97 @@
 </div>
 {{/with}}
 {{/inline}}
+{{!-- Saving throws (sheet sidebar's ul.saves): label, rank, d20 + modifier.
+      layout "stacked" = three columns, each top→bottom (no shield, beside the AC);
+      layout "inline" = one line, saves one after another (under the box when a shield shows) --}}
+{{#*inline "phSaves"}}
+<div class="ph-saves ph-saves-{{layout}}">
+    {{#each saves as |save|}}
+    <div class="ph-save" data-save="{{save.slug}}">
+        <span class="ph-sidebar-label">{{save.label}}</span>
+        {{#if save.rankLabel}}<span class="ph-rank" data-rank="{{save.rank}}">{{save.rankLabel}}</span>{{/if}}
+        <div class="ph-save-roll">
+            <a class="ph-roll-icon" data-ph-save-roll="{{save.slug}}" data-tooltip="{{save.label}}"><i class="fa-solid fa-dice-d20"></i></a>
+            <span class="ph-stat-mod" data-tooltip-html="{{save.modifiersHtml}}" data-tooltip-direction="DOWN">{{save.mod}}</span>
+        </div>
+    </div>
+    {{/each}}
+</div>
+{{/inline}}
+
+{{!-- Feats tab: one slot row (sheet's partials/feat-slot.hbs); granted feats nest recursively --}}
+{{#*inline "phFeatSlot"}}
+{{#if slot.feat}}
+<li class="ph-inv-item ph-feat-row{{#if slot.nested}} ph-feat-nested{{/if}}" data-ph-feat="{{slot.feat.id}}"{{#unless slot.nested}}{{#if slot.slotId}} data-slot-id="{{slot.slotId}}"{{/if}}{{/unless}}>
+    <div class="ph-inv-line"{{#if slot.canWrite}}{{#unless slot.nested}} draggable="true" data-ph-feat-drag{{/unless}}{{/if}}>
+        <span class="ph-feat-level">{{slot.label}}</span>
+        <a class="ph-icon ph-inv-icon" data-ph-feat-chat data-tooltip="{{@root.i18n 'toChat'}}">
+            <img src="{{slot.feat.img}}" alt="" width="28" height="28">
+            <i class="fa-solid fa-message"></i>
+        </a>
+        <a class="ph-action-name ph-inv-name" data-ph-feat-sheet>{{slot.feat.name}}</a>
+        {{#if slot.canWrite}}
+        <span class="ph-feat-controls">
+            <a class="ph-feat-ctl" data-ph-feat-edit data-tooltip="{{@root.labels.editItem}}"><i class="fa-solid fa-fw fa-edit"></i></a>
+            <a class="ph-feat-ctl" data-ph-feat-delete data-tooltip="{{@root.labels.deleteItem}}"><i class="fa-solid fa-fw fa-trash"></i></a>
+        </span>
+        {{/if}}
+    </div>
+    {{#if slot.children.length}}
+    <ol class="ph-inv-list ph-feat-children">
+        {{#each slot.children as |child|}}{{> phFeatSlot slot=child}}{{/each}}
+    </ol>
+    {{/if}}
+</li>
+{{else}}
+<li class="ph-inv-item ph-feat-row ph-feat-empty"{{#if slot.slotId}} data-slot-id="{{slot.slotId}}"{{/if}}>
+    <div class="ph-inv-line">
+        <span class="ph-feat-level">{{slot.label}}</span>
+        <span class="ph-icon ph-inv-icon ph-empty-icon"></span>
+        <span class="ph-inv-name ph-feat-placeholder">{{slot.placeholder}}</span>
+        {{#if slot.canWrite}}
+        <span class="ph-feat-controls">
+            <a class="ph-feat-ctl" data-ph-feat-browse data-level="{{slot.level}}" data-tooltip="{{@root.labels.browse}}"><i class="fa-solid fa-fw fa-search"></i></a>
+        </span>
+        {{/if}}
+    </div>
+</li>
+{{/if}}
+{{/inline}}
+
+{{!-- Feats tab (sheet's tabs/feats.hbs) --}}
+{{#*inline "phFeats"}}
+<div class="ph-divider">
+    <span class="ph-flourish"></span>
+    <span class="ph-line"></span>
+    <span class="ph-divider-title">{{@root.i18n 'tabFeats'}}</span>
+    <span class="ph-line"></span>
+    <span class="ph-flourish ph-mirror"></span>
+</div>
+{{#with feats as |f|}}
+<div class="ph-feats" data-ph-feats>
+    {{#each f.groups as |group|}}
+    <section class="ph-feat-group" data-group-id="{{group.id}}">
+        <div class="ph-inv-header ph-prof-head">
+            <span class="ph-prof-title">{{group.label}}
+                {{#with group.customLimit as |lim|}}
+                <span class="ph-feat-limit">({{lim.label}} <input type="number" min="{{lim.min}}" max="{{lim.max}}" step="1" value="{{lim.value}}" data-ph-feat-limit="{{group.id}}"{{#unless f.canWrite}} disabled{{/unless}}>)</span>
+                {{/with}}
+            </span>
+            {{#if f.canWrite}}
+            {{#if group.isBonus}}<button type="button" class="ph-prof-add" data-ph-feat-create><i class="fa-solid fa-plus"></i> {{@root.labels.createFeat}}</button>{{/if}}
+            <button type="button" class="ph-prof-add" data-ph-feat-browse><i class="fa-solid fa-search"></i> {{@root.labels.browse}}</button>
+            {{/if}}
+        </div>
+        <ol class="ph-inv-list ph-feat-list">
+            {{#each group.slots as |slot|}}{{> phFeatSlot slot=slot}}{{/each}}
+        </ol>
+    </section>
+    {{/each}}
+</div>
+{{/with}}
+{{/inline}}
+
 {{!-- Roll-option toggles (sheet's toggles.hbs) — Actions tab ("actions" placement) and Spells tab ("spellcasting") --}}
 {{#*inline "phToggles"}}
 {{#if toggles.length}}
@@ -211,7 +323,8 @@
 {{/if}}
 {{/inline}}
 {{!-- Spells tab — port of the sheet's spellcasting tab (entries, ranks, slots, Cast) --}}
-{{#*inline "phSpells"}}
+{{!-- Spells title + Spellcasting toggles (fixed head when "lock toggles" is on) --}}
+{{#*inline "phSpellsHead"}}
 <div class="ph-divider">
     <span class="ph-flourish"></span>
     <span class="ph-line"></span>
@@ -220,26 +333,44 @@
     <span class="ph-flourish ph-mirror"></span>
 </div>
 {{> phToggles toggles=col.toggles}}
+{{/inline}}
+{{!-- Attacks title + Actions-tab toggles (fixed head when "lock toggles" is on) --}}
+{{#*inline "phAttacksHead"}}
+<div class="ph-divider">
+    <span class="ph-flourish"></span>
+    <span class="ph-line"></span>
+    <span class="ph-divider-title">{{@root.i18n 'attacks'}}</span>
+    <span class="ph-line"></span>
+    <span class="ph-flourish ph-mirror"></span>
+</div>
+{{!-- Roll-option toggles (sheet's Actions-tab toggles.hbs), always first --}}
+{{> phToggles toggles=col.toggles}}
+{{/inline}}
+{{#*inline "phSpells"}}
 {{#each col.spells as |entry|}}
 <div class="ph-spell-entry" data-ph-spell-entry="{{entry.id}}">
-    {{!-- One line: DC + roll + Spell Preparation on the left, tradition word + rank pill on the right (user rule; entry name only as tooltip) --}}
+    {{!-- One line: DC + roll + Spell Preparation on the left, tradition word + rank pill on the right (user rule; entry name only as tooltip).
+          Rituals have no such line on the sheet. --}}
+    {{#unless entry.isRitual}}
     <div class="ph-spell-stats">
         {{#if entry.dc}}<span class="ph-spell-dc">{{@root.labels.spellDc}} <strong>{{entry.dc}}</strong></span>{{/if}}
         {{#if entry.statSlug}}<a class="ph-spell-attack" data-ph-spell-attack="{{entry.statSlug}}" data-tooltip="{{entry.tradition}}"><i class="fa-solid fa-dice-d20"></i> <strong>{{entry.mod}}</strong></a>{{/if}}
         {{#if entry.canPrepare}}
         <button type="button" class="ph-spell-prepare" data-ph-spell-prepare><i class="fa-duotone fa-book-sparkles"></i> {{@root.labels.spellPreparation}}</button>
         {{/if}}
-        <span class="ph-spell-ability" data-tooltip="{{entry.name}}">
-            {{#if entry.tradition}}<span class="ph-spell-tradition">{{entry.tradition}}</span>{{/if}}
-            <span class="ph-rank" data-rank="{{entry.rank}}">{{entry.rankLabel}}</span>
-        </span>
+        {{!-- Focus pool right after the dice roll; tradition + rank stay at the right end (user rule) --}}
         {{#if entry.focusPips}}
         <span class="ph-focus{{#if entry.canWrite}} ph-editable{{/if}}" data-ph-focus data-tooltip="{{@root.labels.focusPool}}">
             <span class="ph-condition-label">{{@root.labels.focusPool}}</span>
             <span class="ph-pips">{{#each entry.focusPips as |on|}}<i class="{{#if on}}fa-solid fa-circle-dot{{else}}fa-regular fa-circle{{/if}}"></i>{{/each}}</span>
         </span>
         {{/if}}
+        <span class="ph-spell-ability" data-tooltip="{{entry.name}}">
+            {{#if entry.tradition}}<span class="ph-spell-tradition">{{entry.tradition}}</span>{{/if}}
+            <span class="ph-rank" data-rank="{{entry.rank}}">{{entry.rankLabel}}</span>
+        </span>
     </div>
+    {{/unless}}
     {{#each entry.groups as |group|}}
     {{!-- Rank label with its slots right next to it (sheet's header-row) --}}
     <div class="ph-inv-header ph-spell-group-head">
@@ -293,7 +424,12 @@
                 </span>
                 <span class="ph-spell-col-ctrls">
                     {{#if entry.canWrite}}
+                    {{#if row.needsDraw}}
+                    {{!-- Activations: scroll/wand/staff not held → the sheet's Draw button --}}
+                    <button type="button" class="ph-use" data-ph-draw="{{row.parentItemId}}">{{@root.labels.draw}}</button>
+                    {{else}}
                     <button type="button" class="ph-use" data-ph-cast>{{@root.labels.cast}}</button>
+                    {{/if}}
                     {{#if row.canExpend}}
                     <a class="ph-toggle" data-ph-expend data-tooltip="{{#if row.expended}}{{@root.labels.restoreSpell}}{{else}}{{@root.labels.expendSpell}}{{/if}}"><i class="fa-solid fa-fw fa-{{#if row.expended}}plus{{else}}minus{{/if}}-square"></i></a>
                     {{/if}}
@@ -307,11 +443,66 @@
     {{/each}}
 </div>
 {{else}}
-<p class="ph-none">{{@root.i18n 'noSpells'}}</p>
+{{#unless col.activations.length}}<p class="ph-none">{{@root.i18n 'noSpells'}}</p>{{/unless}}
+{{/each}}
+{{!-- Activations sub-tab (custom view, user design): a Scrolls section, then a Wands section.
+      Each = Known Spells look: section title, ONE stats line (DC, attack d20 | tradition + rank),
+      then the spells grouped by rank. pf2e's one-section-per-item view is NOT used. --}}
+{{#each col.activations as |sec|}}
+<div class="ph-spell-entry ph-activation-section"{{#if sec.stats}} data-ph-spell-entry="{{sec.id}}"{{/if}}>
+    <div class="ph-activation-title">{{sec.label}}</div>
+    {{#with sec.stats as |st|}}
+    <div class="ph-spell-stats">
+        {{#if st.dc}}<span class="ph-spell-dc">{{@root.labels.spellDc}} <strong>{{st.dc}}</strong></span>{{/if}}
+        {{#if st.statSlug}}<a class="ph-spell-attack" data-ph-spell-attack="{{st.statSlug}}" data-tooltip="{{st.tradition}}"><i class="fa-solid fa-dice-d20"></i> <strong>{{st.mod}}</strong></a>{{/if}}
+        <span class="ph-spell-ability">
+            {{#if st.tradition}}<span class="ph-spell-tradition">{{st.tradition}}</span>{{/if}}
+            <span class="ph-rank" data-rank="{{st.rank}}">{{st.rankLabel}}</span>
+        </span>
+    </div>
+    {{/with}}
+    {{#each sec.groups as |group|}}
+    <div class="ph-inv-header ph-spell-group-head">
+        <span class="ph-spell-group-label">{{group.label}}</span>
+        <span class="ph-spell-cols">
+            <span class="ph-spell-col ph-spell-col-defense">{{@root.labels.spellDefense}}</span>
+            <span class="ph-spell-col ph-spell-col-range">{{@root.labels.spellRange}}</span>
+            <span class="ph-spell-col-ctrls"></span>
+        </span>
+    </div>
+    <ul class="ph-inv-list ph-spell-list">
+        {{#each group.rows as |row|}}
+        <li class="ph-inv-item ph-spell-row" data-ph-activation="{{row.id}}">
+            <div class="ph-inv-line">
+                <a class="ph-icon ph-inv-icon" data-ph-activation-chat data-tooltip="{{@root.i18n 'toChat'}}">
+                    <img src="{{row.img}}" alt="" width="28" height="28">
+                    <i class="fa-solid fa-message"></i>
+                </a>
+                <a class="ph-action-name ph-inv-name" data-ph-activation-sheet data-tooltip="{{row.itemName}}">{{row.name}}{{#if row.count}} <span class="ph-inv-uses">({{row.count}})</span>{{/if}}</a>
+                {{#if row.glyphIcon}}<img class="ph-spell-glyph" src="{{row.glyphIcon}}" alt="{{row.glyph}}" width="14" height="14">{{else if row.timeText}}<span class="ph-spell-time">{{row.timeText}}</span>{{/if}}
+                <span class="ph-spell-col ph-spell-col-defense"{{#if row.defense}} data-tooltip="{{row.defense}}"{{/if}}>{{row.defense}}</span>
+                <span class="ph-spell-col ph-spell-col-range"{{#if row.range}} data-tooltip="{{row.range}}"{{/if}}>{{row.range}}</span>
+                <span class="ph-spell-col-ctrls">
+                    {{#if row.canWrite}}
+                    {{#if row.needsDraw}}
+                    <button type="button" class="ph-use" data-ph-activation-draw>{{@root.labels.draw}}</button>
+                    {{else}}
+                    <button type="button" class="ph-use" data-ph-activation-use>{{@root.labels.cast}}</button>
+                    {{/if}}
+                    {{/if}}
+                </span>
+            </div>
+        </li>
+        {{/each}}
+    </ul>
+    {{/each}}
+</div>
 {{/each}}
 {{/inline}}
 {{!-- Inventory tab — port of the sheet's inventory tab (coinage, sections, Bulk) --}}
 {{#*inline "phInventory"}}
+{{!-- Fixed head (divider, Request Trade, coins, Bulk) — only the item list below scrolls --}}
+<div class="ph-inv-head">
 <div class="ph-divider">
     <span class="ph-flourish"></span>
     <span class="ph-line"></span>
@@ -320,12 +511,11 @@
     <span class="ph-flourish ph-mirror"></span>
 </div>
 {{#if inv}}
-{{#if col.canTrade}}
-{{!-- Request Trade (pf2e's native trade) — top right, above the coins --}}
-<div class="ph-inv-trade-row">
-    <button type="button" class="ph-trade-btn" data-ph-trade-open><i class="fa-regular fa-money-bill-transfer"></i> {{@root.labels.requestTrade}}</button>
+{{!-- Search: filters the item list in place (no re-render), term kept per column --}}
+<div class="ph-inv-search">
+    <i class="fa-solid fa-magnifying-glass"></i>
+    <input type="search" data-ph-inv-search placeholder="{{@root.i18n 'searchInventory'}}" aria-label="{{@root.i18n 'searchInventory'}}" autocomplete="off" spellcheck="false">
 </div>
-{{/if}}
 <div class="ph-inv-summary">
     {{#if col.canWrite}}
     <button type="button" class="ph-coins-btn" data-ph-coins-open data-tooltip="{{@root.labels.addCoins}} / {{@root.labels.removeCoins}}"><i class="fa-solid fa-plus"></i></button>
@@ -335,6 +525,10 @@
         <span class="ph-coin" data-tooltip="{{coin.label}}"><img src="{{coin.img}}" alt="{{coin.unit}}" width="18" height="18"> {{coin.value}}</span>
         {{/each}}
     </span>
+    {{#if col.canTrade}}
+    {{!-- Request Trade (pf2e's native trade) — right end of the coins line --}}
+    <button type="button" class="ph-trade-btn" data-ph-trade-open><i class="fa-regular fa-money-bill-transfer"></i> {{@root.labels.requestTrade}}</button>
+    {{/if}}
 </div>
 <div class="ph-inv-bulk-row">
     {{#with inv.bulk as |bulk|}}
@@ -347,6 +541,10 @@
     <span class="ph-inv-invested{{#if inv.invested.over}} over{{/if}}" data-tooltip="{{@root.labels.invested}}"><i class="fa-solid fa-gem"></i> {{inv.invested.value}} / {{inv.invested.max}}</span>
     {{/if}}
 </div>
+{{/if}}
+</div>
+{{#if inv}}
+<div class="ph-inv-scroll ph-scroll">
 {{#each inv.sections as |section|}}
 <div class="ph-inv-header">
     <span class="ph-inv-header-name">{{section.label}}</span>
@@ -362,6 +560,7 @@
 {{else}}
 <p class="ph-none">{{@root.i18n 'noItems'}}</p>
 {{/each}}
+</div>
 {{/if}}
 {{/inline}}
 <section class="vibe-party-hub">
@@ -371,6 +570,7 @@
         <div class="ph-settings-body">
             <fieldset class="ph-settings-group">
                 <legend>{{@root.i18n 'assignTitle'}}</legend>
+                <p class="hint">{{@root.i18n 'assignHint'}}</p>
                 {{#each settings.sides as |side|}}
                 <div class="form-group">
                     <label>{{side.label}}</label>
@@ -382,6 +582,58 @@
                     </select>
                 </div>
                 {{/each}}
+            </fieldset>
+
+            <fieldset class="ph-settings-group">
+                <legend>{{@root.i18n 'settings.display'}}</legend>
+                <div class="form-group">
+                    <label for="ph-hide-empty-iwr">{{@root.i18n 'settings.hideEmptyIwr'}}</label>
+                    <div class="form-fields">
+                        <input type="checkbox" id="ph-hide-empty-iwr" name="hideEmptyIwr"{{#if settings.hideEmptyIwr}} checked{{/if}}>
+                    </div>
+                </div>
+                <p class="hint">{{@root.i18n 'settings.hideEmptyIwrHint'}}</p>
+                <div class="form-group">
+                    <label for="ph-minimized-iwr">{{@root.i18n 'settings.minimizedIwr'}}</label>
+                    <div class="form-fields">
+                        <input type="checkbox" id="ph-minimized-iwr" name="minimizedIwr"{{#if settings.minimizedIwr}} checked{{/if}}>
+                    </div>
+                </div>
+                <p class="hint">{{@root.i18n 'settings.minimizedIwrHint'}}</p>
+                <div class="form-group">
+                    <label for="ph-hide-empty-sections">{{@root.i18n 'settings.hideEmptySections'}}</label>
+                    <div class="form-fields">
+                        <input type="checkbox" id="ph-hide-empty-sections" name="hideEmptySections"{{#if settings.hideEmptySections}} checked{{/if}}>
+                    </div>
+                </div>
+                <p class="hint">{{@root.i18n 'settings.hideEmptySectionsHint'}}</p>
+                <div class="form-group">
+                    <label for="ph-always-spell-tabs">{{@root.i18n 'settings.alwaysShowSpellTabs'}}</label>
+                    <div class="form-fields">
+                        <input type="checkbox" id="ph-always-spell-tabs" name="alwaysShowSpellTabs"{{#if settings.alwaysShowSpellTabs}} checked{{/if}}>
+                    </div>
+                </div>
+                <p class="hint">{{@root.i18n 'settings.alwaysShowSpellTabsHint'}}</p>
+                <div class="form-group">
+                    <label for="ph-lock-toggles">{{@root.i18n 'settings.lockToggles'}}</label>
+                    <div class="form-fields">
+                        <input type="checkbox" id="ph-lock-toggles" name="lockToggles"{{#if settings.lockToggles}} checked{{/if}}>
+                    </div>
+                </div>
+                <p class="hint">{{@root.i18n 'settings.lockTogglesHint'}}</p>
+            </fieldset>
+
+            <fieldset class="ph-settings-group">
+                <legend>{{@root.i18n 'settings.automation'}}</legend>
+                {{!-- GM: shown but disabled (GM clients never auto-roll); a disabled
+                      input is left out of the form, so Save never writes it --}}
+                <div class="form-group{{#if settings.autoInitiativeLocked}} ph-disabled{{/if}}">
+                    <label for="ph-auto-initiative">{{@root.i18n 'settings.autoRollInitiative'}}</label>
+                    <div class="form-fields">
+                        <input type="checkbox" id="ph-auto-initiative" name="autoRollInitiative"{{#if settings.autoRollInitiative}} checked{{/if}}{{#if settings.autoInitiativeLocked}} disabled{{/if}}>
+                    </div>
+                </div>
+                <p class="hint">{{@root.i18n 'settings.autoRollInitiativeHint'}}{{#if settings.autoInitiativeLocked}} {{@root.i18n 'settings.autoRollInitiativeGm'}}{{/if}}</p>
             </fieldset>
 
             <fieldset class="ph-settings-group">
@@ -416,7 +668,7 @@
         </footer>
     </form>
     {{else}}
-    <div class="ph-columns">
+    <div class="ph-columns{{#if single}} ph-single{{/if}}">
         {{#each columns as |col|}}
         {{#if col.empty}}
         <div class="ph-column ph-empty">
@@ -660,15 +912,47 @@
                         </div>
                     </div>
                     {{/with}}
+                    {{!-- No shield: saves take the shield info's place, next to the AC --}}
+                    {{#unless col.defense.shield}}{{> phSaves saves=col.saves layout="stacked"}}{{/unless}}
                 </div>
+                {{!-- Shield shown: saves in one line under the whole box --}}
+                {{#if col.defense.shield}}{{> phSaves saves=col.saves layout="inline"}}{{/if}}
             </div>
 
-            {{!-- IWR: Immunities | Weaknesses | Resistances (full width, always shown) --}}
+            {{#if col.minimizedIwr}}
+            {{!-- "Minimized IWRs": one line per kind that has entries (empty kinds not shown),
+                  right under the defense box at the top of .ph-tail (rows 6 → end), so it is only
+                  as tall as its own lines — never stretched to the other character's line count.
+                  A line too long for the box scrolls right and back left. --}}
+            <div class="ph-tail ph-tail-mini">
+            {{#if col.iwrLines.length}}
+            <div class="ph-iwr-lines">
+                {{#each col.iwrLines as |group|}}
+                <div class="ph-iwr-line" data-iwr="{{group.key}}">
+                    <span class="ph-sidebar-label">{{group.label}}</span>
+                    <ul class="ph-iwr-line-tags">
+                        {{#each group.tags as |tag|}}
+                        <li class="ph-iwr-tag" data-type="{{tag.type}}" data-tooltip="{{tag.label}}">{{tag.label}}</li>
+                        {{/each}}
+                    </ul>
+                </div>
+                {{/each}}
+            </div>
+            {{/if}}
             <div class="ph-divider ph-divider-plain">
                 <span class="ph-flourish"></span>
                 <span class="ph-line"></span>
                 <span class="ph-flourish ph-mirror"></span>
             </div>
+            {{else}}
+            {{!-- IWR: Immunities | Weaknesses | Resistances (full width; hidden only
+                  when the "hide empty IWR" setting is on and all three are empty) --}}
+            <div class="ph-divider ph-divider-plain">
+                <span class="ph-flourish"></span>
+                <span class="ph-line"></span>
+                <span class="ph-flourish ph-mirror"></span>
+            </div>
+            {{#unless col.iwrHidden}}
             <div class="ph-iwr">
                 {{#each col.mobility.iwr as |group|}}
                 <div class="ph-iwr-group" data-iwr="{{group.key}}">
@@ -690,32 +974,61 @@
                 <span class="ph-line"></span>
                 <span class="ph-flourish ph-mirror"></span>
             </div>
+            {{/unless}}
 
-            {{!-- Per-column tab buttons: everything ABOVE stays fixed, everything BELOW swaps --}}
-            <div class="ph-tabs">
-                {{#each col.tabs as |t|}}
-                <button type="button" class="ph-tab{{#if t.active}} active{{/if}}" data-ph-tab="{{t.id}}"><i class="{{t.icon}}"></i> {{t.label}}</button>
-                {{/each}}
+            {{!-- No IWR box: tabs + list share one area spanning the IWR rows, so
+                  they move up on this side (user choice) --}}
+            {{#if col.iwrHidden}}<div class="ph-tail">{{/if}}
+            {{/if}}
+            {{!-- Per-column tab buttons: everything ABOVE stays fixed, everything BELOW swaps.
+                  ONE grid child (.ph-tabbar), so the column's child count (10 / 7) doesn't
+                  change. The Spells sub-tabs live at the top of the Spells area instead
+                  (a shared row would leave a gap on the other character's side). --}}
+            <div class="ph-tabbar">
+                <div class="ph-tabs">
+                    {{#each col.tabs as |t|}}
+                    <button type="button" class="ph-tab{{#if t.active}} active{{/if}}" data-ph-tab="{{t.id}}" aria-label="{{t.label}}"><i class="{{t.icon}}"></i><span class="ph-tab-label">{{t.label}}</span></button>
+                    {{/each}}
+                </div>
             </div>
 
-            <div class="ph-sections"{{#if col.isInventory}}{{#if col.canWrite}} data-ph-inv-drop{{/if}}{{/if}}>
-                {{#if col.isInventory}}
+            {{!-- Closed tab area (active tab clicked again): the element stays (child
+                  count) but is empty; one character → the window shrinks to fit.
+                  ph-split = fixed head (.ph-tab-head / .ph-inv-head) + scrolling .ph-scroll. --}}
+            <div class="ph-sections {{#if col.collapsed}}ph-collapsed{{else if col.splitSections}}ph-split{{else}}ph-scroll{{/if}}"{{#if col.isInventory}}{{#if col.canWrite}} data-ph-inv-drop{{/if}}{{/if}}{{#if col.isFeats}}{{#if col.canWrite}} data-ph-feat-drop{{/if}}{{/if}}>
+                {{#if col.collapsed}}
+                {{else if col.isInventory}}
                 {{> phInventory col=col inv=col.inventory}}
                 {{else if col.isSpells}}
-                {{> phSpells col=col}}
+                {{#if col.spellHead}}
+                <div class="ph-tab-head">
+                    {{#if col.spellTabs.show}}
+                    <div class="ph-subtabs">
+                        {{#each col.spellTabs.buttons as |st|}}
+                        <button type="button" class="ph-subtab{{#if st.active}} active{{/if}}" data-ph-spell-tab="{{st.id}}" aria-label="{{st.label}}"><span class="ph-tab-label">{{st.label}}</span></button>
+                        {{/each}}
+                    </div>
+                    {{/if}}
+                    {{#if col.lockToggles}}{{> phSpellsHead col=col}}{{/if}}
+                </div>
+                {{/if}}
+                <div class="ph-tab-scroll ph-scroll">
+                    {{#unless col.lockToggles}}{{> phSpellsHead col=col}}{{/unless}}
+                    {{> phSpells col=col}}
+                </div>
                 {{else if col.isSkills}}
                 {{> phSkills col=col prof=col.proficiencies}}
+                {{else if col.isFeats}}
+                {{> phFeats col=col feats=col.feats}}
                 {{else}}
-                <div class="ph-divider">
-                    <span class="ph-flourish"></span>
-                    <span class="ph-line"></span>
-                    <span class="ph-divider-title">{{@root.i18n 'attacks'}}</span>
-                    <span class="ph-line"></span>
-                    <span class="ph-flourish ph-mirror"></span>
-                </div>
-
-                {{!-- Roll-option toggles (sheet's Actions-tab toggles.hbs), always first --}}
-                {{> phToggles toggles=col.toggles}}
+                {{!-- "Lock toggles in place": Attacks title + toggles in a fixed head, the rest scrolls --}}
+                {{#if col.lockToggles}}
+                <div class="ph-tab-head">{{> phAttacksHead col=col}}</div>
+                <div class="ph-tab-scroll ph-scroll">
+                {{/if}}
+                {{#if col.actionsEmpty}}<p class="ph-none">{{@root.i18n 'noActionsAtAll'}}</p>{{/if}}
+                {{#if col.showAttacks}}
+                {{#unless col.lockToggles}}{{> phAttacksHead col=col}}{{/unless}}
 
                 <ul class="ph-actions ph-attacks">
                     {{#each col.attacks as |atk|}}
@@ -773,6 +1086,7 @@
                     <li class="ph-none">{{@root.i18n 'noAttacks'}}</li>
                     {{/each}}
                 </ul>
+                {{/if}}
 
                 {{#each col.sections as |section|}}
                 <div class="ph-divider">
@@ -809,8 +1123,54 @@
                     {{/each}}
                 </ul>
                 {{/each}}
+
+                {{!-- Custom Actions (our own actions, e.g. Slam Dunk), always last --}}
+                {{#if col.customActions.length}}
+                <div class="ph-divider">
+                    <span class="ph-flourish"></span>
+                    <span class="ph-line"></span>
+                    <span class="ph-divider-title">{{@root.i18n 'customActions'}}</span>
+                    <span class="ph-line"></span>
+                    <span class="ph-flourish ph-mirror"></span>
+                </div>
+                <ul class="ph-actions ph-attacks ph-custom-actions">
+                    {{#each col.customActions as |ca|}}
+                    <li class="ph-strike ph-custom{{#if ca.used}} ph-used{{/if}}" data-ph-custom="{{ca.id}}">
+                        <a class="ph-icon ph-strike-icon" {{#if ca.variants.length}}data-ph-custom-variant="{{ca.firstVariant}}"{{/if}} data-tooltip="{{ca.name}}">
+                            <img src="{{ca.img}}" alt="" width="32" height="32">
+                            <i class="fa-solid fa-dice-d20"></i>
+                        </a>
+                        <div class="ph-strike-body">
+                            <span class="ph-custom-head">
+                                <span class="ph-action-name">{{ca.name}}</span>
+                                <img class="ph-glyph ph-custom-glyph" src="{{ca.glyphIcon}}" alt="" width="16" height="16">
+                                {{#if ca.canWrite}}{{#if ca.canMark}}
+                                <a class="ph-toggle" data-ph-custom-toggle data-tooltip="{{#if ca.used}}{{@root.i18n 'markUnused'}}{{else}}{{@root.i18n 'markUsed'}}{{/if}}"><i class="fa-solid fa-fw fa-{{#if ca.used}}plus{{else}}minus{{/if}}-square"></i></a>
+                                {{/if}}{{/if}}
+                            </span>
+                            {{#if ca.weapons.length}}
+                            <select class="ph-ammo ph-custom-weapon" data-ph-custom-weapon data-tooltip="{{@root.i18n 'custom.weapon'}}" {{#unless ca.canWrite}}disabled{{/unless}}>
+                                {{#each ca.weapons as |w|}}
+                                <option value="{{w.id}}" {{#if w.selected}}selected{{/if}}>{{w.label}}</option>
+                                {{/each}}
+                            </select>
+                            <div class="ph-attack-buttons">
+                                {{#each ca.variants as |variant|}}
+                                <button type="button" class="ph-tag ph-strike-btn" data-ph-custom-variant="{{variant.index}}" {{#unless ca.canWrite}}disabled{{/unless}}>{{#if variant.first}}<span class="ph-tag-name">{{ca.name}}</span> {{/if}}{{variant.label}}</button>
+                                {{/each}}
+                            </div>
+                            {{else}}
+                            <span class="ph-hands">{{@root.i18n 'custom.noMeleeWeapon'}}</span>
+                            {{/if}}
+                        </div>
+                    </li>
+                    {{/each}}
+                </ul>
+                {{/if}}
+                {{#if col.lockToggles}}</div>{{/if}}
                 {{/if}}
             </div>
+            {{#if col.iwrHidden}}</div>{{/if}}
             {{/if}}
         </div>
         {{/if}}

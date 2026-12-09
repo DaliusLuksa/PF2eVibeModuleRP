@@ -333,7 +333,7 @@ export class MonkFlurryTool {
 		try {
 			let el = this._getMessageElement(message);
 			if (!el) {
-				// Message may not be rendered yet (popout or not in DOM) -" wait a tick and retry
+				// Message may not be rendered yet (detached window or not in DOM) -" wait a tick and retry
 				await new Promise((r) => setTimeout(r, 120));
 				el = this._getMessageElement(message);
 			}

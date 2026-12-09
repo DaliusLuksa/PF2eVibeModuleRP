@@ -32,11 +32,12 @@
   gap: 0.5rem;
 }
 
-/* Item rows: item | qty | gp | sp | cp | row total | remove */
+/* Item rows: item | qty | gp | sp | cp | % | row total | remove
+   (gp/sp/cp/% = price of ONE item; the row total multiplies by qty) */
 .vibe-loot-distributor .ld-head,
 .vibe-loot-distributor .ld-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 3.5rem 3.5rem 3.5rem 3.5rem 7rem 1.75rem;
+  grid-template-columns: minmax(0, 1fr) 3.5rem 3.5rem 3.5rem 3.5rem 3.5rem 7rem 1.75rem;
   gap: 0.25rem;
   align-items: center;
 }
@@ -49,8 +50,28 @@
 }
 
 .vibe-loot-distributor .ld-head .ld-col-qty,
-.vibe-loot-distributor .ld-head .ld-col-coin {
+.vibe-loot-distributor .ld-head .ld-col-coin,
+.vibe-loot-distributor .ld-head .ld-col-pct {
   text-align: center;
+}
+
+.vibe-loot-distributor .ld-head .ld-col-total {
+  text-align: right;
+}
+
+.vibe-loot-distributor .ld-row input.ld-col-pct {
+  width: 100%;
+  text-align: center;
+}
+
+.vibe-loot-distributor .ld-row input.ld-col-pct:disabled {
+  opacity: 0.5;
+}
+
+/* Dragging an item over the window */
+.vibe-loot-distributor.ld-dragover .window-content {
+  outline: 2px dashed var(--color-border-highlight, #ff6400);
+  outline-offset: -4px;
 }
 
 .vibe-loot-distributor .ld-rows {
@@ -108,7 +129,7 @@
 }
 
 .vibe-loot-distributor .ld-filler {
-  grid-column: 2 / 7;
+  grid-column: 2 / 8;
 }
 
 .vibe-loot-distributor .ld-row-total {

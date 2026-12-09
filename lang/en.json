@@ -138,6 +138,9 @@
       "disable": "Disable area",
       "paused": "Paused",
       "delete": "Delete area",
+      "move": "Move area (place it again; keeps its duration)",
+      "notifyMoveFail": "Could not move the area. Check the console (F12) for details.",
+      "notifyMoveGone": "\"{name}\" no longer exists, so it could not be moved.",
       "deleteTitle": "Delete Area",
       "deleteConfirm": "Delete \"{name}\"? All of its applied effects will be removed from tokens inside it.",
       "pickTitle": "Choose an effect",
@@ -198,6 +201,7 @@
       "triggerTurnEnd": "Turn end",
       "triggerDamage": "On damage",
       "triggerOnApplied": "On applied",
+      "triggerMarkerApplied": "Marker applied (kept)",
       "triggerAreaPlaced": "Area placed",
       "triggerSustained": "Sustained (first each turn)",
       "replacePrevious": "Replace previous result",
@@ -215,6 +219,10 @@
       "casterDC": "Caster's DC",
       "casterDCShort": "Caster DC",
       "noCasterDC": "Effect Automator: Caster's DC not found — the effect has no origin caster, so the save was not rolled.",
+      "noCaster": "Effect Automator: {name} has no caster — drag it from the spell's chat card, not from the compendium.",
+      "noSpell": "Effect Automator: {name} - the caster's spell was not found, so no damage was rolled.",
+      "noGmMarker": "Effect Automator: no GM is connected to put the effect on {name}.",
+      "markerFailed": "Effect Automator: the GM could not put the effect on {name}.",
       "removeOnTrigger": "Remove on trigger",
       "outcomesLabel": "Outcomes",
       "noneOutcome": "Nothing",
@@ -464,6 +472,7 @@
       "disabled": {
         "noModule": "PF2E Bestiary Tracking is not active.",
         "notInBestiary": "This creature is not in the Bestiary (or its entry is hidden). Add it to the Bestiary first.",
+        "adding": "Adding this creature to the Bestiary…",
         "allKnown": "Everything shown here is already in the Bestiary.",
         "nothingSelected": "Tick at least one entry to reveal."
       },
@@ -658,7 +667,9 @@
         "noParticipants": "Tick at least one party member.",
         "noAction": "The system action \"{action}\" was not found.",
         "identifyFailed": "Could not identify the item or post its card - see the console.",
-        "runFailed": "Identify Item failed - see the console."
+        "runFailed": "Identify Item failed - see the console.",
+        "saveFailed": "Could not save the failed identify attempts - see the console.",
+        "attemptsCleared": "Cleared every failed identify attempt on {name}."
       },
       "window": {
         "dropHint": "Drag an unidentified item here, or pick one below.",
@@ -669,6 +680,11 @@
         "participants": "Who tries (best chance first)",
         "noParty": "No party members found.",
         "untrained": "Untrained: this character is trying to identify the item with an untrained skill. Not advised - the attempt will most likely fail and may waste 10 minutes.",
+        "locked": "Failed to identify this item on {failed}. Can try again after {until}.",
+        "everyoneLocked": "Everyone has already failed to identify this item within the last day.",
+        "noOneCanTry": "(no one can try)",
+        "clearAttempts": "Clear failed attempts",
+        "clearAttemptsHint": "Forget every failed attempt on this item, so everyone can try again right away.",
         "skipTime": "Skip time by 10 minutes for each identify attempt?",
         "start": "Start Identifying",
         "running": "Identifying...",
@@ -699,6 +715,9 @@
         "removeFailed": "Could not remove the sold items - nothing was paid. See the console.",
         "payFailed": "Coins could not be added for: {names}. Add them manually.",
         "sellFailed": "Selling failed - see the console.",
+        "dropNotOwn": "Only items from {name}'s own inventory can be sold here.",
+        "dropNotSellable": "{name} can't be sold here (coins, or a container that still holds items).",
+        "dropAllListed": "All of {name} is already in the list.",
         "distributeFailed": "Distributing failed - see the console.",
         "noAmount": "Enter an amount to distribute.",
         "notEnoughCoins": "{name} only has {have} - not enough to distribute {need}.",
@@ -713,6 +732,10 @@
         "quantity": "Qty",
         "chooseItem": "Choose an item...",
         "removeRow": "Remove",
+        "pctHint": "Price per item as % of its value (0-200). Changing it updates the coins, typing coins updates it.",
+        "pctNoPrice": "This item has no price, so there is no value to take a % of.",
+        "rowTotal": "Total",
+        "dropHint": "Prices are per item; the row total multiplies by the quantity. You can also drag items from the character sheet onto this window.",
         "postItem": "Post to chat",
         "addItem": "Add Item",
         "noItems": "No sellable items in the inventory.",
@@ -727,6 +750,7 @@
       },
       "chat": {
         "title": "Loot Sold",
+        "priceEach": "{total} ({each} each)",
         "titleCoins": "Coins Distributed",
         "distributedBy": "{name} distributed:",
         "kept": "kept",
@@ -768,6 +792,17 @@
       "detail": "Failure effect: damage equal to the number of weapon damage dice ({dice}).",
       "detailTwoHanded": "Failure effect: damage equal to the number of weapon damage dice ({dice}) + 2 (weapon held in two hands).",
       "cardFailed": "Advantageous Assault: could not post the failure damage for {name} - see the console (F12)."
+    },
+    "proneReminder": {
+      "text": "I have fallen and I can't get up!",
+      "button": "Get Up!",
+      "stand": "Stand",
+      "kipUp": "Kip Up",
+      "notOwner": "Only this creature's owner can get it up.",
+      "turnOver": "That turn is over - this Get Up! button no longer works.",
+      "notProne": "{name} is not Prone anymore.",
+      "blocked": "{name} can't Stand right now.",
+      "failed": "Could not remove Prone from {name} - see the console (F12)."
     },
     "treatWounds": {
       "dialog": {
@@ -819,7 +854,6 @@
         "invisible-token": "Invisibility settings",
         "spell-shield": "Spell Shield settings",
         "attribute-roll": "Attribute Roll settings",
-        "popout": "Popout settings",
         "volume-persistence": "Volume Persistence settings",
         "sustain-reminder": "Sustain Reminder settings",
         "effect-animation": "Effect Animation settings",
@@ -837,6 +871,7 @@
         "monk-flurry": "Monk Flurry settings",
         "ranger-hub": "Ranger Hub settings",
         "fixes": "Fixes",
+        "detach-button": "Window Detach Button",
         "instant-hidden-rolls": "Dice So Nice Tweaks",
         "calendaria-combat-clock": "Calendaria changes",
         "guardian": "Guardian settings",
@@ -850,7 +885,10 @@
         "demoralize": "Demoralize settings",
         "job-board": "Job Board settings",
         "advantageous-assault": "Advantageous Assault settings",
-        "spellshape": "Spellshape settings"
+        "spellshape": "Spellshape settings",
+        "activation-toggles": "Activation Toggles settings",
+        "prone-reminder": "Prone Reminder settings",
+        "bestiary-fixes": "Bestiary Tracking settings"
       },
       "frightened-decay": {
         "enabled": {
@@ -884,6 +922,12 @@
         "enabled": {
           "name": "Enable Blur Effect Link",
           "hint": "Adds a quick link to the module's 'Spell Effect: Blur' to every copy of the Blur spell, at the end of its description. The GM's client patches spells already on actors; newly created copies are patched as they are made. Drag the effect onto the target: it lasts 1 minute and adds Concealed that stays locked to the effect (removing the effect removes it)."
+        }
+      },
+      "cinder-swarm": {
+        "enabled": {
+          "name": "Enable Cinder Swarm Effect Links",
+          "hint": "Adds quick links to 'Spell Effect: Cinder Swarm (Fire Ants)' and '(Fireflies)' to every copy of the Cinder Swarm spell, before the Heightened line. Drag the variant you cast from the spell's chat card onto the target (players can drop it on enemies; a GM applies it for them): it shows a 5-foot aura, and the Effect Automator then rolls the save for the target and every enemy of the caster in the aura, applies the Fireflies conditions (Dazzled / Blinded / 24-hour blind immunity, incapacitation included) and finally rolls the spell's damage once and applies it by each save. This repeats on the first Sustain each round. Needs the Effect Automator and Sustain reminder."
         }
       },
       "clear-turn-targets": {
@@ -1070,18 +1114,6 @@
           "hint": "Adds a d20 button to each attribute on character sheets. Click to roll that attribute's check (Shift-click for the check dialog with fortune/misfortune and bonuses, Ctrl/Cmd-click for a blind roll when GM)."
         }
       },
-      "popout-initiative": {
-        "enabled": {
-          "name": "Popout Initiative Link Sync",
-          "hint": "Keeps the initiative roll button instantly in sync on character sheets opened in a popout window, where the PF2e system's own sync is bypassed: enabled as soon as an encounter starts, disabled when it ends, shows 'already rolled' immediately once initiative is rolled, and enables right away when a character is added to an active encounter."
-        }
-      },
-      "popout-sortable-repair": {
-        "enabled": {
-          "name": "Popout Drag-Drop Repair",
-          "hint": "Repairs PF2e inventory drag-and-drop (dragging items into containers/backpacks, reordering) inside popped-out actor sheets. Popping a sheet out makes the PF2e system destroy its sortable instances; this tool re-renders the sheet in the popout window so dragging works again."
-        }
-      },
       "volume-persistence": {
         "enabled": {
           "name": "Enable Volume Persistence",
@@ -1116,6 +1148,12 @@
           "hint": "Demoralize macro (Quick Actions or the [Vibed] macro compendium): needs one target within 30 ft. Applies the -4 language penalty when the target shares no language with you (none with Intimidating Glare, which also makes it visual instead of auditory), refuses Deafened/Blinded or immune targets, then gives the target 10 minutes of immunity to YOUR Demoralize and applies Frightened 1/2 on a success/critical success. Targets you don't own are handled by a connected GM."
         }
       },
+      "detach-button": {
+        "enabled": {
+          "name": "Show Detach Button on Windows",
+          "hint": "Adds Foundry's own Detach / Attach button straight to the title bar of every new-style (v2) window, so it opens in its own browser window with one click instead of being hidden in the ⋮ menu. Older-style windows (v1, e.g. most system sheets) have no native detach and are not changed."
+        }
+      },
       "sequencer-macro-fix": {
         "enabled": {
           "name": "Fix Sequencer Compendium Macros (macro approval)",
@@ -1148,6 +1186,22 @@
         "enabled": {
           "name": "Automate the Spellshape toggle",
           "hint": "Turning the Spellshape toggle on (sheet or Party Hub) logs the selected spellshape feat in the Action Tracker with its own action cost (e.g. Reach Spell = 1 action) while that character is the current combatant. Casting a spell turns the toggle off again, since a spellshape only applies to the next spell."
+        }
+      },
+      "prone-reminder": {
+        "enabled": {
+          "name": "Prone reminder at turn start",
+          "hint": "At the start of a combatant's turn, if it is Prone, a public chat card \"I have fallen and I can't get up!\" is posted with a Get Up! button. The creature's owner can click it during that turn to remove Prone and log Stand (1 action, or Kip Up as a free action) in the Action Tracker. Creatures that can't Stand (dead, 0 HP, unconscious, immobilized, grabbed, restrained, paralyzed, petrified), defeated and hidden combatants get no card."
+        },
+        "sound": {
+          "name": "Play the Prone reminder sound",
+          "hint": "Play the \"I've fallen and I can't get up\" sound once when the Prone reminder card is posted (uses each player's Interface volume)."
+        }
+      },
+      "activation-toggles": {
+        "enabled": {
+          "name": "Log activation toggles in the Action Tracker",
+          "hint": "Ticking or unticking an item's activation checkbox (e.g. Sapling Shield: expand / revert, sheet or Party Hub) logs the activation in the Action Tracker with its action cost while that character is the current combatant."
         }
       },
       "advantageous-assault": {
@@ -1217,13 +1271,19 @@
       "recall-knowledge": {
         "enabled": {
           "name": "Enable [Vibed] Recall Knowledge",
-          "hint": "Recall Knowledge for PF2E Bestiary Tracking (Quick Actions or the VibeModuleRP Macros compendium). Target ONE creature that is already in the Bestiary and pick one thing to ask about (or Custom); its name is revealed automatically. The GM gets a GM-only card with the same tables as the Workbench Recall_Knowledge macro plus this character's attempt count and the results for this attempt, and decides in a popup what to reveal. Clear count on the card resets the count. A revealed immunity, weakness or resistance is always revealed whole (value and exceptions too), however it is revealed."
+          "hint": "Recall Knowledge for PF2E Bestiary Tracking (Quick Actions or the VibeModuleRP Macros compendium). Target ONE creature in the Bestiary (with Bestiary Tracking fixes on, a missing creature is added automatically) and pick one thing to ask about (or Custom); its name is revealed automatically. The GM gets a GM-only card with the same tables as the Workbench Recall_Knowledge macro plus this character's attempt count and the results for this attempt, and decides in a popup what to reveal. Clear count on the card resets the count. A revealed immunity, weakness or resistance is always revealed whole (value and exceptions too), however it is revealed."
+        }
+      },
+      "bestiary-fixes": {
+        "enabled": {
+          "name": "Enable PF2E Bestiary Tracking fixes",
+          "hint": "Same-name creatures with different stats (immunities, weaknesses, attributes, skills, traits …) get their own Bestiary entries, and entries with the same name share what is revealed. Creatures that aren't in the Bestiary yet are added silently (GM online needed) when a player double-clicks them, when Recall Knowledge / Exploit Vulnerability targets them, or when they join a combat that already started. Players can double-click to open the Bestiary even when the token's own permissions hide it."
         }
       },
       "exploit-vuln-bestiary": {
         "enabled": {
           "name": "Enable Exploit Vulnerability → Bestiary reveal",
-          "hint": "Adds checkboxes to the immunities, weaknesses and resistances in the PF2e Exploit Vulnerability result window and a \"Reveal info to Bestiary\" button that reveals the ticked entries (with their values and exceptions) in the creature's PF2E Bestiary Tracking entry. Entries already revealed are greyed out. The creature must already be in the Bestiary."
+          "hint": "Adds checkboxes to the immunities, weaknesses and resistances in the PF2e Exploit Vulnerability result window and a \"Reveal info to Bestiary\" button that reveals the ticked entries (with their values and exceptions) in the creature's PF2E Bestiary Tracking entry. Entries already revealed are greyed out. The creature must be in the Bestiary (with Bestiary Tracking fixes on, a missing creature is added automatically)."
         }
       },
       "loot-distributor": {
@@ -1262,6 +1322,7 @@
       "keybindName": "Open the Party Hub window",
       "keybindHint": "Opens or closes the Party Hub window (default: Ctrl+Alt+P).",
       "assignTitle": "Assign characters",
+      "assignHint": "Leave one side as (none) to show a single character across the whole window.",
       "leftLabel": "Left column",
       "rightLabel": "Right column",
       "none": "(none)",
@@ -1280,22 +1341,53 @@
       "freeActions": "Free Actions",
       "noReactions": "No reactions.",
       "noFreeActions": "No free actions.",
+      "customActions": "Custom Actions",
+      "custom": {
+        "slamDunk": "Slam Dunk",
+        "advantageousAssault": "Advantageous Assault",
+        "needCondition": "The target must be {conditions}.",
+        "weapon": "Weapon used for the Strike",
+        "noMeleeWeapon": "No melee weapon ready.",
+        "needTarget": "Target exactly one other creature first.",
+        "noWeapon": "That weapon isn't ready for a Strike."
+      },
       "attacks": "Attacks",
       "noAttacks": "No attacks.",
+      "noActionsAtAll": "No attacks or actions.",
       "reloadOnSheet": "Reload from the character sheet.",
       "tabActions": "Actions",
       "tabInventory": "Inventory",
       "tabSpells": "Spells",
       "tabSkills": "Skills",
+      "tabFeats": "Feats",
       "sheetActionUnavailable": "This action isn't available for this character.",
       "noSpells": "No spells.",
+      "wands": "Wands",
+      "scrolls": "Scrolls",
       "slotsRemaining": "Slots remaining",
       "emptySlot": "Empty Slot",
       "slotsMax": "Spell slots",
       "noItems": "No items.",
+      "searchInventory": "Search inventory",
+      "noSearchMatches": "No items match the search.",
       "settings": {
         "title": "Settings",
         "back": "Back",
+        "display": "Display",
+        "minimizedIwr": "Minimized IWRs",
+        "minimizedIwrHint": "Replaces the separate Immunities / Weaknesses / Resistances box with one line per kind at the bottom of the Perception / AC box. Kinds with nothing in them are not shown; a line too long to fit scrolls right and back. Saved per user.",
+        "hideEmptyIwr": "Hide IWR box when empty",
+        "hideEmptyIwrHint": "Hides a character's Immunities / Weaknesses / Resistances box when they have none of the three. If they have at least one, the whole box is shown. Not used while Minimized IWRs is on (that already hides empty ones). Saved per user.",
+        "hideEmptySections": "Hide empty sections in the Actions tab",
+        "hideEmptySectionsHint": "Hides the Attacks, Actions, Reactions and Free Actions sections when they have nothing in them (Attacks stays while it has toggles). Saved per user.",
+        "alwaysShowSpellTabs": "Always show Known Spells / Rituals / Activations tabs",
+        "lockToggles": "Should lock toggles in place",
+        "lockTogglesHint": "On: in the Actions and Spells tabs, the toggles (and the section title above them) stay at the top while the rest of the list scrolls, so they are always visible. Saved per user.",
+        "alwaysShowSpellTabsHint":"Off: in the Spells tab, only the groups that have spells get a button (none at all when there is only one group). On: all three buttons are always shown. Characters without any spells still get no Spells tab. Saved per user.",
+        "automation": "Automation",
+        "autoRollInitiative": "Auto roll initiative dice",
+        "autoRollInitiativeHint": "On: as soon as your assigned character is added to the encounter without initiative, it is rolled automatically with the character's chosen initiative skill (no roll dialog). Works even when the Party Hub is closed. Saved per user.",
+        "autoRollInitiativeGm": "Players only: the GM never auto-rolls.",
         "hpBar": "HP bar colors",
         "hpBarHint": "The HP bar turns orange at or below the first value and red at or below the second (percent of max HP). Saved per user.",
         "hpMid": "Orange at or below",
@@ -1310,6 +1402,7 @@
       "spellPreparationUnavailable": "Spell Preparation isn't available for this character.",
       "dropSpellInvalid": "Drag a spell from this spellcasting's Spell Preparation window.",
       "dropNotPhysical": "Only physical items can be dropped into the inventory.",
+      "dropNotFeat": "Only feats can be dropped on the Feats tab.",
       "trade": {
         "prompt": "Who do you want to trade with?",
         "choose": "Choose a party member…",

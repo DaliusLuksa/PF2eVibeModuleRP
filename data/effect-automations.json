@@ -73,6 +73,86 @@
           "Compendium.pf2e.spell-effects.Item.ENbYS44wnQ0wERuC"
         ]
       }
+    },
+    {
+      "id": "CindSwrmAntsRul1",
+      "effectUuid": "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmAnts0001",
+      "trigger": "markerApplied",
+      "triggers": [
+        "markerApplied",
+        "sustained"
+      ],
+      "roll": {
+        "type": "reflex",
+        "dc": 20,
+        "useCasterDC": true
+      },
+      "removeOnTrigger": false,
+      "replacePrevious": false,
+      "expireAtCasterTurn": false,
+      "aura": {
+        "slug": "cinder-swarm",
+        "radius": 5
+      },
+      "damage": {
+        "variant": "Fire Ants"
+      },
+      "incapacitation": false,
+      "outcomes": {
+        "criticalSuccess": [],
+        "success": [],
+        "failure": [],
+        "criticalFailure": []
+      }
+    },
+    {
+      "id": "CindSwrmFlysRul1",
+      "effectUuid": "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmFlies001",
+      "trigger": "markerApplied",
+      "triggers": [
+        "markerApplied",
+        "sustained"
+      ],
+      "roll": {
+        "type": "fortitude",
+        "dc": 20,
+        "useCasterDC": true
+      },
+      "removeOnTrigger": false,
+      "replacePrevious": false,
+      "expireAtCasterTurn": [
+        "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmDazzle01",
+        "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmBlind001"
+      ],
+      "aura": {
+        "slug": "cinder-swarm",
+        "radius": 5
+      },
+      "damage": {
+        "variant": "Fireflies"
+      },
+      "incapacitation": true,
+      "immunity": {
+        "effect": "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmImmune01",
+        "blocks": [
+          "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmBlind001",
+          "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmBlind002"
+        ]
+      },
+      "outcomes": {
+        "criticalSuccess": [],
+        "success": [
+          "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmDazzle01"
+        ],
+        "failure": [
+          "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmBlind001",
+          "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmImmune01"
+        ],
+        "criticalFailure": [
+          "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmBlind002",
+          "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmImmune01"
+        ]
+      }
     }
   ]
 }

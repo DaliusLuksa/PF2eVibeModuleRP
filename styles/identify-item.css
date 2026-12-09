@@ -209,3 +209,33 @@
 .vibe-identify-item .ii-footer button {
   flex: 1;
 }
+
+.vibe-identify-item .ii-start-wrap {
+  flex: 1;
+  display: flex;
+}
+
+.vibe-identify-item .ii-start-wrap button {
+  width: 100%;
+}
+
+/* Failed within the last day: can't try again yet. */
+.vibe-identify-item .ii-participant.ii-locked {
+  opacity: 0.45;
+}
+
+.vibe-identify-item .ii-participant.ii-locked img {
+  filter: grayscale(1);
+}
+
+.vibe-identify-item .ii-lock {
+  flex: none;
+  cursor: help;
+}
+
+.vibe-identify-item .ii-clear-attempts {
+  align-self: flex-start;
+  width: auto;
+  padding: 0.125rem 0.5rem;
+  font-size: var(--font-size-11);
+}

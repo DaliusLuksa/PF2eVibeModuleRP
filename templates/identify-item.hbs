@@ -49,10 +49,11 @@
     <section class="ii-participants">
         <h3>{{localize "pf2e-vibemodulerp.identifyItem.window.participants"}}</h3>
         {{#each participants}}
-        <label class="ii-participant {{#unless checked}}ii-off{{/unless}}">
-            <input type="checkbox" data-participant="{{id}}" {{#if checked}}checked{{/if}} {{#if @root.busy}}disabled{{/if}} />
+        <label class="ii-participant {{#unless checked}}ii-off{{/unless}} {{#if locked}}ii-locked{{/if}}">
+            <input type="checkbox" data-participant="{{id}}" {{#if checked}}checked{{/if}} {{#if @root.busy}}disabled{{/if}} {{#if locked}}disabled{{/if}} />
             <img src="{{img}}" width="24" height="24" alt="" />
             <span class="ii-p-name">{{name}}</span>
+            {{#if locked}}<i class="fa-solid fa-lock ii-lock" data-tooltip="{{lockTooltip}}"></i>{{/if}}
             {{#if untrained}}<i class="fa-solid fa-circle-exclamation ii-untrained" data-tooltip="{{localize 'pf2e-vibemodulerp.identifyItem.window.untrained'}}"></i>{{/if}}
             <span class="ii-p-skill">{{skill}}</span>
         </label>
@@ -61,6 +62,12 @@
         {{/each}}
     </section>
 
+    {{#if hasFailures}}
+    <button type="button" class="ii-clear-attempts" data-action="clearAttempts" data-tooltip="{{localize 'pf2e-vibemodulerp.identifyItem.window.clearAttemptsHint'}}" {{#if busy}}disabled{{/if}}>
+        <i class="fa-solid fa-unlock"></i> {{localize "pf2e-vibemodulerp.identifyItem.window.clearAttempts"}}
+    </button>
+    {{/if}}
+
     <label class="ii-skip">
         <input type="checkbox" name="skipTime" {{#if skipTime}}checked{{/if}} {{#if busy}}disabled{{/if}} />
         {{localize "pf2e-vibemodulerp.identifyItem.window.skipTime"}}
@@ -68,9 +75,12 @@
     {{/if}}
 
     <footer class="ii-footer">
-        <button type="button" data-action="start" {{#unless hasItem}}disabled{{/unless}} {{#unless anyChecked}}disabled{{/unless}} {{#if busy}}disabled{{/if}}>
-            {{#if busy}}<i class="fa-solid fa-spinner fa-spin"></i> {{localize "pf2e-vibemodulerp.identifyItem.window.running"}}{{else}}<i class="fa-regular fa-circle-question"></i> {{localize "pf2e-vibemodulerp.identifyItem.window.start"}}{{/if}}
-        </button>
+        {{!-- Disabled buttons fire no pointer events, so the reason tooltip sits on a wrapper. --}}
+        <span class="ii-start-wrap" {{#if startBlocked}}data-tooltip="{{startBlocked}}"{{/if}}>
+            <button type="button" data-action="start" {{#unless hasItem}}disabled{{/unless}} {{#unless anyChecked}}disabled{{/unless}} {{#if busy}}disabled{{/if}}>
+                {{#if busy}}<i class="fa-solid fa-spinner fa-spin"></i> {{localize "pf2e-vibemodulerp.identifyItem.window.running"}}{{else}}<i class="fa-regular fa-circle-question"></i> {{localize "pf2e-vibemodulerp.identifyItem.window.start"}}{{/if}}
+            </button>
+        </span>
         <button type="button" data-action="cancel" {{#if busy}}disabled{{/if}}>
             <i class="fa-solid fa-xmark"></i> {{localize "pf2e-vibemodulerp.identifyItem.window.cancel"}}
         </button>

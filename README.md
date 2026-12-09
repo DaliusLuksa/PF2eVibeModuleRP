@@ -27,7 +27,6 @@ Each tool can be enabled or disabled individually in the module settings.
 - **Improved Invisibility** — hide a token when the Invisible condition is applied, show it again when the condition ends, and clear everyone's targets on the now-invisible actor.
 - **Player Token Invisibility Toggle** — each player can toggle whether their canvas cursor and movement previews are hidden from other players (default key: F9).
 - **Direct Attribute Rolls** — adds a d20 button to each attribute on character sheets: click to roll, Shift-click for the check dialog (bonuses, fortune/misfortune), Ctrl/Cmd-click for a blind roll (GM).
-- **Popout Initiative Sync** — keeps the initiative roll button in sync on character sheets opened in popout windows.
 - **Volume Persistence** — remembers the Music, Environment and Interface volume sliders across sessions, even when browser storage is cleared or the server address changes (e.g. rotating Cloudflare tunnel links). Each user keeps their own volumes.
 
 ## Compatibility

@@ -1,5 +1,6 @@
 import { Manager } from "../core/manager.js";
 import { rememberWindowPosition } from "../core/window-positions.js";
+import { ActionTrackerTool } from "./action-tracker.js";
 
 const MODULE_ROOT = "modules/pf2e-vibemodulerp";
 const FLAG_KEY = "partyHub";
@@ -11,6 +12,41 @@ const SECTIONS = [
 	{ type: "reaction", titleKey: "reactions", emptyKey: "noReactions", icon: "systems/pf2e/icons/actions/Reaction.webp" },
 	{ type: "free", titleKey: "freeActions", emptyKey: "noFreeActions" }
 ];
+// Custom Actions section (end of the Actions tab): our own actions, shown to
+// every character that has `feat` (by slug — never an actor id, ids differ
+// between worlds). kind "meleeStrike" = one Strike with a held melee weapon
+// at the picked MAP against the single target; `useFeat` = the feat whose
+// Use card is posted; `markUsed` = used-flag slugs set on use (reset at
+// the actor's turn start like every other action; empty = never marked, no
+// toggle); `skipFirstVariant` = no MAP-free button; `targetConditions` = the
+// target needs at least one of these conditions; `rollOption` = the feat's
+// toggle switched ON before the Strike.
+const CUSTOM_ACTIONS = [
+	{
+		id: "slam-dunk",
+		feat: "slam-down",
+		nameKey: "partyHub.custom.slamDunk",
+		cost: 2,
+		kind: "meleeStrike",
+		useFeat: "slam-down",
+		markUsed: ["slam-dunk", "slam-down"]
+	},
+	{
+		// Fighter 6 press action: only with a multiple attack penalty (no first
+		// MAP button), target must be grabbed / prone / restrained, and the
+		// feat's own strike-damage toggle is switched ON before the roll.
+		id: "advantageous-assault",
+		feat: "advantageous-assault",
+		nameKey: "partyHub.custom.advantageousAssault",
+		cost: 1,
+		kind: "meleeStrike",
+		useFeat: "advantageous-assault",
+		markUsed: [],
+		skipFirstVariant: true,
+		targetConditions: ["grabbed", "prone", "restrained"],
+		rollOption: { domain: "strike-damage", option: "advantageous-assault" }
+	}
+];
 // Per-column tab buttons above the swappable content (header part stays fixed).
 const TABS = [
 	{ id: "actions", labelKey: "tabActions", icon: "fa-solid fa-hand-fist" },
@@ -18,7 +54,17 @@ const TABS = [
 	// Only shown for real spellcasters (_hasSpells).
 	{ id: "spells", labelKey: "tabSpells", icon: "fa-solid fa-wand-sparkles" },
 	// The sheet's Proficiencies tab (characters only).
-	{ id: "skills", labelKey: "tabSkills", icon: "fa-solid fa-list-check" }
+	{ id: "skills", labelKey: "tabSkills", icon: "fa-solid fa-list-check" },
+	// The sheet's Feats tab (characters only).
+	{ id: "feats", labelKey: "tabFeats", icon: "fa-solid fa-medal" }
+];
+// Spells tab sub-tabs = the sheet's spellcasting sub-nav (tabs/spellcasting.hbs):
+// collections grouped like CharacterSheetPF2e#getData (category "items" →
+// activations, "ritual" → rituals, everything else → known spells).
+const SPELL_TABS = [
+	{ id: "known-spells", labelKey: "PF2E.Actor.Character.Spellcasting.Tab.KnownSpells" },
+	{ id: "rituals", labelKey: "PF2E.Actor.Character.Spellcasting.Tab.Rituals" },
+	{ id: "activations", labelKey: "PF2E.Actor.Character.Spellcasting.Tab.Activations" }
 ];
 
 /**
@@ -65,10 +111,78 @@ export class PartyHubTool {
 			config: false,
 			type: Object,
 			default: { mid: 50, low: 25 }
+		},
+		{
+			// Hide a character's whole IWR box when it has no immunity, weakness
+			// or resistance at all (per user, hub settings view).
+			key: "hideEmptyIwr",
+			scope: "user",
+			config: false,
+			type: Boolean,
+			default: false
+		},
+		{
+			// "Minimized IWRs": no separate IWR box — one line per NON-empty kind
+			// at the bottom of the defense box (per user, hub settings view).
+			key: "minimizedIwr",
+			scope: "user",
+			config: false,
+			type: Boolean,
+			default: false
+		},
+		{
+			// Actions tab: hide Attacks / Actions / Reactions / Free Actions
+			// sections that have nothing in them (per user, hub settings view).
+			key: "hideEmptySections",
+			scope: "user",
+			config: false,
+			type: Boolean,
+			default: false
+		},
+		{
+			// Spells tab: always show the Known Spells / Rituals / Activations
+			// sub-tab buttons, even empty ones (per user, hub settings view).
+			key: "alwaysShowSpellTabs",
+			scope: "user",
+			config: false,
+			type: Boolean,
+			default: false
+		},
+		{
+			// Actions / Spells tabs: the section title + roll-option toggles stay
+			// fixed at the top instead of scrolling away (per user, hub settings view).
+			key: "lockToggles",
+			scope: "user",
+			config: false,
+			type: Boolean,
+			default: false
+		},
+		{
+			// Players only: roll initiative for the assigned characters as soon as
+			// they're in the current encounter without initiative (the moment the
+			// hub's initiative d20 lights up). GM clients never auto-roll. Off by default.
+			key: "autoRollInitiative",
+			scope: "user",
+			config: false,
+			type: Boolean,
+			default: false
+		},
+		{
+			// Window width per layout ({single, double} px), per user: the hub
+			// narrows itself when only one character is assigned and widens
+			// again for two, each time back to the width last used for it.
+			key: "layoutWidths",
+			scope: "user",
+			config: false,
+			type: Object,
+			default: {}
 		}
 	];
 
 	static HP_THRESHOLD_DEFAULTS = { mid: 50, low: 25 };
+
+	/** Default window width per layout (one character / two side by side). */
+	static LAYOUT_WIDTH_DEFAULTS = { single: 440, double: 640 };
 
 	static _window = null;
 
@@ -84,11 +198,20 @@ export class PartyHubTool {
 	/** Double-submit guard per column while a coins update is in flight. */
 	static _coinBusy = { left: false, right: false };
 
+	/** Inventory search term per column (session only, survives live re-renders). */
+	static _invSearch = { left: "", right: "" };
+
 	/** Columns whose scroll should NOT be restored on the next render (tab switched). */
 	static _scrollReset = {};
 
 	/** Active tab per column (session only — every open starts on Actions). */
 	static _tabs = { left: "actions", right: "actions" };
+
+	/** Per-column closed tab area (click the active tab again; session only, open on every window open). */
+	static _collapsed = { left: false, right: false };
+
+	/** Per-column Spells sub-tab (session only, reset to Known Spells on open). */
+	static _spellTabs = { left: "known-spells", right: "known-spells" };
 
 	/* -------------------------------------------- */
 	/*  Lifecycle                                   */
@@ -137,6 +260,12 @@ export class PartyHubTool {
 		for (const hook of ["createCombat", "updateCombat", "deleteCombat", "createCombatant", "updateCombatant", "deleteCombatant"]) {
 			Hooks.on(hook, onEncounter);
 		}
+		// Auto roll initiative (players only): check whenever the encounter changes,
+		// plus once now for a world loaded mid-encounter.
+		for (const hook of ["createCombat", "updateCombat", "createCombatant", "updateCombatant"]) {
+			Hooks.on(hook, () => this._scheduleAutoInitiative());
+		}
+		this._scheduleAutoInitiative();
 		console.log(`${Manager.id} | party-hub ready`);
 	}
 
@@ -174,8 +303,11 @@ export class PartyHubTool {
 		if (!this._window.rendered) {
 			this._view = "main";
 			this._tabs = { left: "actions", right: "actions" };
+			this._collapsed = { left: false, right: false };
+			this._spellTabs = { left: "known-spells", right: "known-spells" };
 			this._sidePanels = { left: null, right: null };
 			this._coinDrafts = { left: null, right: null };
+			this._invSearch = { left: "", right: "" };
 		}
 		this._window.render({ force: true }).catch((error) =>
 			console.warn(`${Manager.id} | could not open the party hub`, error)
@@ -277,8 +409,29 @@ export class PartyHubTool {
 				{ key: "right", label: Manager.localize("partyHub.rightLabel"), options: options("right") }
 			],
 			hp: this._hpThresholds(),
-			hpDefaults: this.HP_THRESHOLD_DEFAULTS
+			hpDefaults: this.HP_THRESHOLD_DEFAULTS,
+			hideEmptyIwr: this._hideEmptyIwr(),
+			minimizedIwr: this._flagSetting("minimizedIwr"),
+			hideEmptySections: this._flagSetting("hideEmptySections"),
+			alwaysShowSpellTabs: this._flagSetting("alwaysShowSpellTabs"),
+			lockToggles: this._flagSetting("lockToggles"),
+			// GM clients never auto-roll: the checkbox is shown to them disabled and unticked.
+			autoInitiativeLocked: game.user.isGM,
+			autoRollInitiative: !game.user.isGM && this._flagSetting("autoRollInitiative")
 		};
+	}
+
+	static _hideEmptyIwr() {
+		return this._flagSetting("hideEmptyIwr");
+	}
+
+	/** A boolean hub setting (false until registered). */
+	static _flagSetting(key) {
+		try {
+			return !!Manager.setting(this.id, key);
+		} catch {
+			return false;
+		}
 	}
 
 	/** Save the settings form (assignments + HP thresholds), then back to the columns. */
@@ -296,6 +449,18 @@ export class PartyHubTool {
 			right: el.right?.value || null
 		});
 		await game.settings.set(Manager.id, `${this.id}.hpThresholds`, { mid, low });
+		// Disabled (Minimized IWRs ticked) → keep its saved value for when minimized is turned off.
+		if (el.hideEmptyIwr && !el.hideEmptyIwr.disabled) {
+			await game.settings.set(Manager.id, `${this.id}.hideEmptyIwr`, !!el.hideEmptyIwr.checked);
+		}
+		await game.settings.set(Manager.id, `${this.id}.minimizedIwr`, !!el.minimizedIwr?.checked);
+		await game.settings.set(Manager.id, `${this.id}.hideEmptySections`, !!el.hideEmptySections?.checked);
+		await game.settings.set(Manager.id, `${this.id}.alwaysShowSpellTabs`, !!el.alwaysShowSpellTabs?.checked);
+		await game.settings.set(Manager.id, `${this.id}.lockToggles`, !!el.lockToggles?.checked);
+		if (el.autoRollInitiative && !el.autoRollInitiative.disabled) {
+			await game.settings.set(Manager.id, `${this.id}.autoRollInitiative`, !!el.autoRollInitiative.checked);
+			this._scheduleAutoInitiative(); // turned on mid-encounter → roll now
+		}
 		this._setView("main");
 	}
 
@@ -667,6 +832,157 @@ export class PartyHubTool {
 	}
 
 	/* -------------------------------------------- */
+	/*  Custom Actions (end of the Actions tab)     */
+	/* -------------------------------------------- */
+
+	/** Picked weapon per `<actorId>:<custom id>` (session only). */
+	static _customWeapons = {};
+
+	static _featBySlug(actor, slug) {
+		return actor?.items.find((item) => item.type === "feat" && this._slugOf(item) === slug) ?? null;
+	}
+
+	/** Ready melee strikes (no basic fist) — the weapons a "meleeStrike" custom action can use. */
+	static _meleeStrikes(actor) {
+		const strikes = Array.isArray(actor?.system?.actions) ? actor.system.actions : [];
+		return strikes.filter(
+			(s) => s?.type === "strike" && s.item && s.ready && s.visible !== false && s.item.slug !== "basic-unarmed" && s.item.isMelee
+		);
+	}
+
+	/** The strike a custom action uses: the picked weapon if still ready, else the first one. */
+	static _customStrike(actor, def) {
+		const strikes = this._meleeStrikes(actor);
+		const picked = this._customWeapons[`${actor.id}:${def.id}`];
+		return strikes.find((s) => s.item.id === picked) ?? strikes[0] ?? null;
+	}
+
+	/** Rows of the Custom Actions section (only actions whose feat the actor has). */
+	static _customActionsOf(actor) {
+		const used = this._usedMap(actor);
+		return CUSTOM_ACTIONS.filter((def) => this._featBySlug(actor, def.feat)).map((def) => {
+			const strikes = def.kind === "meleeStrike" ? this._meleeStrikes(actor) : [];
+			const strike = this._customStrike(actor, def);
+			const markSlugs = def.markUsed ?? [def.id];
+			const variants =
+				strike && strike.canAttack !== false
+					? (strike.variants ?? [])
+							.map((v, i) => ({ index: i, label: v.label }))
+							.filter((v) => !(def.skipFirstVariant && v.index === 0))
+					: [];
+			variants.forEach((v, i) => (v.first = i === 0));
+			return {
+				id: def.id,
+				name: Manager.localize(def.nameKey),
+				img: strike?.item?.img ?? this._actionIcon(def.cost),
+				glyphIcon: this._actionIcon(def.cost),
+				canMark: markSlugs.length > 0,
+				used: markSlugs.some((slug) => !!used[slug]),
+				weapons: strikes.map((s) => ({ id: s.item.id, label: s.label ?? s.item.name, selected: s === strike })),
+				variants,
+				firstVariant: variants[0]?.index ?? null,
+				canWrite: this._canWrite(actor)
+			};
+		});
+	}
+
+	static _setCustomUsed(actor, def, value) {
+		const slugs = def.markUsed ?? [def.id];
+		if (!this._canWrite(actor) || !slugs.length) return;
+		const update = {};
+		for (const slug of slugs) update[`flags.${Manager.id}.${FLAG_KEY}.used.${slug}`] = !!value;
+		return actor.update(update);
+	}
+
+	/**
+	 * Run a custom action. "meleeStrike": exactly one other creature targeted →
+	 * Action Tracker gets ONE entry (name, cost) and the attack roll is hidden
+	 * there → the feat's Use card is posted (hidden from the tracker too) →
+	 * marked used → one native Strike with the picked weapon at the picked MAP
+	 * variant, roll dialogs hidden (module macro rule).
+	 */
+	static async _useCustomAction(actor, defId, variantIndex) {
+		const def = CUSTOM_ACTIONS.find((d) => d.id === defId);
+		if (!def || !this._canWrite(actor)) return;
+		const targets = [...game.user.targets];
+		if (targets.length !== 1 || targets[0].actor === actor || targets[0].actor?.id === actor.id) {
+			return ui.notifications.warn(Manager.localize("partyHub.custom.needTarget"));
+		}
+		if (def.targetConditions?.length && !def.targetConditions.some((slug) => targets[0].actor?.hasCondition?.(slug))) {
+			const names = def.targetConditions.map((slug) => game.i18n.localize(CONFIG.PF2E.conditionTypes?.[slug] ?? slug));
+			const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0];
+			return ui.notifications.warn(Manager.localize("partyHub.custom.needCondition", { conditions: list }));
+		}
+		if (def.skipFirstVariant && Number(variantIndex) === 0) return;
+		let strike = this._customStrike(actor, def);
+		if (!strike?.variants?.[Number(variantIndex)]) return ui.notifications.warn(Manager.localize("partyHub.custom.noWeapon"));
+
+		// The feat's toggle ON before the roll (the toggle re-prepares the actor,
+		// which rebuilds actor.system.actions → re-resolve the strike afterwards).
+		if (def.rollOption) {
+			const { domain, option } = def.rollOption;
+			if (!actor.rollOptions?.[domain]?.[option]) {
+				const feat = this._featBySlug(actor, def.feat);
+				try {
+					await actor.toggleRollOption(domain, option, feat?.id ?? null, true);
+				} catch (error) {
+					console.warn(`${Manager.id} | party-hub custom action toggle failed`, error);
+				}
+				strike = this._customStrike(actor, def);
+			}
+		}
+		const variant = strike?.variants?.[Number(variantIndex)];
+		if (!variant) return ui.notifications.warn(Manager.localize("partyHub.custom.noWeapon"));
+
+		const name = Manager.localize(def.nameKey);
+		try {
+			await ActionTrackerTool.logAndSuppress(actor, {
+				name,
+				cost: def.cost,
+				icon: strike.item?.img ? { img: strike.item.img } : { fa: "fa-sword" },
+				suppress: { hide: { count: 1, types: ["attack-roll"] } }
+			});
+		} catch (error) {
+			console.warn(`${Manager.id} | party-hub custom action tracker failed`, error);
+		}
+
+		// The feat's Use card (= createUseActionMessage for a feat without
+		// self-effect / frequency / crafting: item.toMessage), flagged so the
+		// Action Tracker doesn't count the feat on top of our entry.
+		const feat = this._featBySlug(actor, def.useFeat);
+		if (feat) {
+			try {
+				const message = await feat.toMessage(null, { create: false });
+				if (message) {
+					const data = message.toObject();
+					foundry.utils.setProperty(data, `flags.${Manager.id}.actionTracker`, { hide: true });
+					await ChatMessage.implementation.create(data);
+				}
+			} catch (error) {
+				console.warn(`${Manager.id} | party-hub custom action card failed`, error);
+			}
+		}
+		await this._setCustomUsed(actor, def, true);
+
+		const flags = game.user.flags.pf2e?.settings;
+		const prev = flags ? { check: flags.showCheckDialogs, damage: flags.showDamageDialogs } : null;
+		if (flags) {
+			flags.showCheckDialogs = false;
+			flags.showDamageDialogs = false;
+		}
+		try {
+			await variant.roll({});
+		} catch (error) {
+			console.warn(`${Manager.id} | party-hub custom action strike failed`, error);
+		} finally {
+			if (flags) {
+				flags.showCheckDialogs = prev.check;
+				flags.showDamageDialogs = prev.damage;
+			}
+		}
+	}
+
+	/* -------------------------------------------- */
 	/*  Context                                     */
 	/* -------------------------------------------- */
 
@@ -703,10 +1019,19 @@ export class PartyHubTool {
 		// Per-column tab (Actions | Inventory | Spells); only the active tab's data is built.
 		const available = this._availableTabs(actor);
 		const tab = this._tabOf(side, available);
-		const isInventory = tab === "inventory";
-		const isSpells = tab === "spells";
-		const isSkills = tab === "skills";
-		const isActions = tab === "actions";
+		// Clicking the active tab again closes the tab area: no tab content is built.
+		const collapsed = !!this._collapsed[side] && this._isSingle();
+		const shown = collapsed ? null : tab;
+		const isInventory = shown === "inventory";
+		const isSpells = shown === "spells";
+		const isSkills = shown === "skills";
+		const isFeats = shown === "feats";
+		const isActions = shown === "actions";
+		const spellTabs = isSpells ? this._spellSubTabs(actor, side) : { show: false, buttons: [], active: null };
+		const mobility = this._mobilityOf(actor);
+		// "Hide empty sections" setting: Actions tab drops sections with nothing
+		// in them (Attacks counts its roll-option toggles as content).
+		const hideEmpty = isActions && this._flagSetting("hideEmptySections");
 		const sections = !isActions
 			? []
 			: SECTIONS.map(({ type, titleKey, emptyKey, icon }) => ({
@@ -714,15 +1039,34 @@ export class PartyHubTool {
 					title: Manager.localize(`partyHub.${titleKey}`),
 					emptyText: Manager.localize(`partyHub.${emptyKey}`),
 					items: this._itemsOf(actor, type).map((item) => row(item, icon))
-				}));
+				})).filter((section) => !hideEmpty || section.items.length);
+		const toggles = isActions ? this._togglesOf(actor, "actions") : isSpells ? this._togglesOf(actor, "spellcasting") : [];
+		const attacks = isActions ? this._attacksOf(actor) : [];
+		const showAttacks = !hideEmpty || attacks.length > 0 || toggles.length > 0;
+		// Custom Actions section: only drawn when the character has any (no "none" line).
+		const customActions = isActions ? this._customActionsOf(actor) : [];
+		// "Lock toggles in place": section title + toggles in a fixed head (only when there are toggles).
+		const lockToggles = (isActions || isSpells) && toggles.length > 0 && this._flagSetting("lockToggles");
 		return {
-			tabs: available.map((t) => ({ id: t.id, label: Manager.localize(`partyHub.${t.labelKey}`), icon: t.icon, active: t.id === tab })),
+			tabs: available.map((t) => ({ id: t.id, label: Manager.localize(`partyHub.${t.labelKey}`), icon: t.icon, active: t.id === shown })),
+			collapsed,
+			lockToggles,
+			// Spells head = sub-tab buttons and/or locked toggles (nothing → no head, no gap).
+			spellHead: isSpells && (spellTabs.show || lockToggles),
+			// Fixed head + scrolling list (.ph-split) instead of one scroll area.
+			splitSections: isInventory || isSpells || (isActions && lockToggles),
 			isInventory,
 			isSpells,
 			isSkills,
 			proficiencies: isSkills ? this._proficienciesOf(actor) : null,
+			isFeats,
+			feats: isFeats ? this._featsOf(actor) : null,
 			inventory: isInventory ? this._inventoryOf(actor) : null,
-			spells: isSpells ? await this._spellsOf(actor) : null,
+			spellTabs,
+			// Activations = our own Scrolls / Wands sections only; pf2e's runtime
+			// one-entry-per-item sections (`<itemId>-casting`) are NOT rendered (user rule).
+			spells: isSpells && spellTabs.active !== "activations" ? await this._spellsOf(actor, spellTabs.active) : [],
+			activations: isSpells && spellTabs.active === "activations" ? this._activationsOf(actor) : [],
 			side,
 			empty: false,
 			actorId: actor.id,
@@ -735,12 +1079,24 @@ export class PartyHubTool {
 			hpState: pct <= thresholds.low ? "low" : pct <= thresholds.mid ? "mid" : "high",
 			defense: this._defenseOf(actor),
 			awareness: this._awarenessOf(actor),
-			mobility: this._mobilityOf(actor),
-			toggles: isActions ? this._togglesOf(actor, "actions") : isSpells ? this._togglesOf(actor, "spellcasting") : [],
+			saves: this._savesOf(actor),
+			mobility,
+			// Setting on + no immunity/weakness/resistance at all → no IWR box.
+			// "Minimized IWRs" also drops the box (its lines move into the defense box).
+			iwrHidden:
+				this._flagSetting("minimizedIwr") || (this._hideEmptyIwr() && !mobility.iwr.some((group) => group.tags.length)),
+			minimizedIwr: this._flagSetting("minimizedIwr"),
+			// Minimized IWRs: only the kinds that have entries, one line each.
+			iwrLines:this._flagSetting("minimizedIwr") ? mobility.iwr.filter((group) => group.tags.length) : [],
+			toggles,
 			// Native trade needs an owned character/NPC on this side.
 			canTrade: isInventory && this._canWrite(actor) && actor.isOfType("character", "npc"),
-			attacks: isActions ? this._attacksOf(actor) : [],
+			attacks,
+			showAttacks,
+			// Everything hidden → one "nothing here" line instead of a blank tab.
+			actionsEmpty: hideEmpty && !showAttacks && sections.length === 0 && customActions.length === 0,
 			sections,
+			customActions,
 			canWrite: this._canWrite(actor)
 		};
 	}
@@ -856,8 +1212,19 @@ export class PartyHubTool {
 				};
 			});
 
+		// Attribute modifiers (the Character tab's subsection.attributes), sheet order.
+		const keyAttribute = actor.system?.details?.keyability?.value ?? null;
+		const attributes = Object.entries(actor.system?.abilities ?? {}).map(([slug, attr]) => ({
+			slug,
+			label: game.i18n.localize(attr.label ?? CONFIG.PF2E.abilities?.[slug] ?? slug),
+			shortLabel: game.i18n.localize(attr.shortLabel ?? slug.toUpperCase()),
+			mod: this._signed(Number(attr.mod) || 0),
+			key: slug === keyAttribute
+		}));
+
 		return {
 			canWrite,
+			attributes,
 			coreSkills,
 			loreSkills,
 			attacks: martial("attacks"),
@@ -865,6 +1232,101 @@ export class PartyHubTool {
 			spellcasting,
 			classDCs
 		};
+	}
+
+	/* -------------------------------------------- */
+	/*  Feats tab (the sheet's Feats tab)           */
+	/* -------------------------------------------- */
+
+	/**
+	 * Port of the character sheet's Feats tab (tabs/feats.hbs +
+	 * partials/feat-slot.hbs): the same groups the sheet lists
+	 * (`[...actor.feats, actor.feats.bonus]` — CharacterSheetPF2e#getData),
+	 * each with its slots (`group.feats`: `{id, label, level, placeholder,
+	 * feat, children}`; unslotted groups only hold filled entries) and the
+	 * feats granted by a feat nested under it (`children`).
+	 */
+	static _featsOf(actor) {
+		const canWrite = this._canWrite(actor);
+		const feats = actor.feats;
+		if (!feats) return { canWrite, groups: [] };
+		const groups = [...feats, feats.bonus].filter(Boolean);
+		const slotRow = (slot, nested = false) => {
+			const feat = slot?.feat ?? null;
+			return {
+				slotId: slot?.id ?? "",
+				label: slot?.label ?? "",
+				level: slot?.level ?? "",
+				placeholder: game.i18n.localize(slot?.placeholder ?? "PF2E.EmptySlot"),
+				feat: feat ? { id: feat.id, name: feat.name, img: feat.img } : null,
+				nested,
+				canWrite,
+				children: (slot?.children ?? []).map((child) => slotRow(child, true))
+			};
+		};
+		return {
+			canWrite,
+			groups: groups.map((group) => ({
+				id: group.id,
+				label: game.i18n.localize(group.label ?? group.id),
+				isBonus: group.id === "bonus",
+				customLimit: group.customLimit
+					? {
+							label: game.i18n.localize(group.customLimit.label ?? ""),
+							min: group.customLimit.min,
+							max: group.customLimit.max,
+							value: group.limit
+						}
+					: null,
+				slots: (group.feats ?? []).map((slot) => slotRow(slot))
+			}))
+		};
+	}
+
+	/** The sheet's feat-limit input (`flags.pf2e.featLimits.<group>`), clamped to its range. */
+	static async _setFeatLimit(actor, groupId, raw) {
+		if (!this._canWrite(actor)) return;
+		const group = groupId === "bonus" ? actor.feats?.bonus : actor.feats?.get(groupId);
+		const range = group?.customLimit;
+		if (!range) return;
+		const value = Math.clamp(Math.trunc(Number(raw) || 0), range.min, range.max);
+		await actor.update({ [`flags.pf2e.featLimits.${groupId}`]: value });
+	}
+
+	/**
+	 * Drop a feat on the Feats tab. Feats from compendiums / the sidebar /
+	 * another actor go through the sheet's own `_onDropItem` (→
+	 * `actor.feats.insertFeat(item, {groupId, slotId})`, read from the drop
+	 * target's `[data-group-id]` / `[data-slot-id]`); the character's own feats
+	 * through the feat branch of the sheet's `_onSortItem` (insertFeat into that
+	 * slot/section). Only feat items are accepted.
+	 */
+	static async _dropFeat(actor, event, data) {
+		if (!this._canWrite(actor) || data?.type !== "Item") return;
+		const sheet = actor.sheet;
+		try {
+			const item = data.uuid ? await fromUuid(data.uuid) : null;
+			if (item && item.type !== "feat") {
+				ui.notifications.warn(Manager.localize("partyHub.dropNotFeat"));
+				return;
+			}
+			if (item?.parent && item.parent.uuid === actor.uuid) {
+				// The feat branch of CharacterSheetPF2e#_onSortItem, without its
+				// generic sibling-sort fallback (that one needs the sheet's DOM).
+				const groupId = event.target?.closest?.("[data-group-id]")?.dataset.groupId;
+				if (!groupId) return;
+				const slotId = event.target.closest("[data-slot-id]")?.dataset.slotId || null;
+				const group = actor.feats?.get(groupId) ?? null;
+				if (group?.slotted && !slotId) return;
+				if (item.group === group && !group?.slotted) return;
+				await actor.feats.insertFeat(item, { groupId, slotId });
+				return;
+			}
+			await sheet?._onDropItem?.(event, data);
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub feat drop failed`, error);
+			ui.notifications.error(error?.message ?? String(error));
+		}
 	}
 
 	/**
@@ -899,7 +1361,9 @@ export class PartyHubTool {
 	/** Tabs this actor can use (Spells only for real spellcasters). */
 	static _availableTabs(actor) {
 		return TABS.filter(
-			(t) => (t.id !== "spells" || this._hasSpells(actor)) && (t.id !== "skills" || actor.isOfType("character"))
+			(t) =>
+				(t.id !== "spells" || this._hasSpells(actor)) &&
+				((t.id !== "skills" && t.id !== "feats") || actor.isOfType("character"))
 		);
 	}
 
@@ -908,10 +1372,28 @@ export class PartyHubTool {
 		return available.some((t) => t.id === id) ? id : "actions";
 	}
 
+	/** Exactly one character assigned (the hub shows a single column). */
+	static _isSingle() {
+		return SIDES.filter((side) => this._assignedActor(side)).length === 1;
+	}
+
+	/**
+	 * Tab click (one character only): the active tab closes / reopens the tab area, any other tab
+	 * switches to it (opening the area if it was closed).
+	 */
 	static _setTab(side, id) {
-		if (!SIDES.includes(side) || !TABS.some((t) => t.id === id) || this._tabs[side] === id) return;
-		this._tabs[side] = id;
-		this._scrollReset[side] = true;
+		if (!SIDES.includes(side) || !TABS.some((t) => t.id === id)) return;
+		// Two characters: the area never closes (user rule), the active tab click does nothing.
+		const single = this._isSingle();
+		if (!single) this._collapsed[side] = false;
+		if (this._tabs[side] === id && !this._collapsed[side]) {
+			if (!single) return;
+			this._collapsed[side] = true;
+		} else {
+			if (this._tabs[side] !== id || this._collapsed[side]) this._scrollReset[side] = true;
+			this._tabs[side] = id;
+			this._collapsed[side] = false;
+		}
 		this._render();
 	}
 
@@ -919,23 +1401,181 @@ export class PartyHubTool {
 	/*  Spells tab (port of the sheet's tab)        */
 	/* -------------------------------------------- */
 
-	/**
-	 * Real spellcasting collections only: prepared / spontaneous / innate /
-	 * focus entries that hold at least one spell. Scroll/wand/staff
-	 * "activations" (category "items") and rituals are left out (user rule
-	 * for now) — so a Guardian with a scroll gets no Spells tab.
-	 */
-	static _spellCollections(actor) {
-		const collections = actor?.spellcasting?.collections;
-		if (!collections) return [];
-		return [...collections.values()].filter((c) => {
-			const category = c.entry?.category ?? c.entry?.system?.prepared?.value;
-			return c.entry && !["items", "ritual"].includes(category) && c.size > 0;
-		});
+	/** Which Spells sub-tab a collection belongs to (the sheet's grouping). */
+	static _spellTabOfCollection(collection) {
+		const category = collection.entry?.category ?? collection.entry?.system?.prepared?.value;
+		return category === "items" ? "activations" : category === "ritual" ? "rituals" : "known-spells";
 	}
 
+	/**
+	 * Spellcasting collections that hold at least one spell, optionally only
+	 * those of one Spells sub-tab ("known-spells" | "rituals" | "activations").
+	 */
+	static _spellCollections(actor, spellTab = null) {
+		const collections = actor?.spellcasting?.collections;
+		if (!collections) return [];
+		return [...collections.values()].filter(
+			(c) => c.entry && c.size > 0 && (!spellTab || this._spellTabOfCollection(c) === spellTab)
+		);
+	}
+
+	/** Spells tab exists when ANY sub-tab has a spell (never for nothing at all — user rule). */
 	static _hasSpells(actor) {
-		return this._spellCollections(actor).length > 0;
+		return this._spellCollections(actor).length > 0 || this._spellConsumables(actor).length > 0;
+	}
+
+	/**
+	 * Carried wands and scrolls that hold a spell (user request 2026-12-07).
+	 * pf2e's own Activations sub-tab only lists "cast from items" spellcasting
+	 * entries (category `items`, no spell list — nobody in the world has one),
+	 * never the consumables themselves, so the hub lists these instead.
+	 */
+	static _spellConsumables(actor) {
+		const consumables = actor?.itemTypes?.consumable ?? [];
+		return consumables.filter((item) => ["wand", "scroll"].includes(item.category ?? item.system?.category) && !!item.system?.spell);
+	}
+
+	/** Port of pf2e's getSpellRankLabel ("Cantrips" / "1st Rank" …). */
+	static _rankLabel(rank) {
+		if (!rank) return game.i18n.localize("PF2E.Actor.Creature.Spellcasting.Cantrips");
+		const rules = (this._ordinalRules ??= new Intl.PluralRules(game.i18n.lang, { type: "ordinal" }));
+		const suffix = game.i18n.localize(`PF2E.OrdinalSuffixes.${rules.select(rank)}`);
+		const ordinal = game.i18n.format("PF2E.OrdinalNumber", { value: rank, suffix });
+		return game.i18n.format("PF2E.Item.Spell.Rank.Ordinal", { rank: ordinal });
+	}
+
+	/**
+	 * Activations sub-tab, custom view (user design 2026-12-07 — NOT pf2e's one
+	 * section per item): a **Scrolls** section, then a **Wands** section. Each =
+	 * the Known Spells look: one stats line (Spell DC, attack d20, tradition +
+	 * rank pill) and the spells grouped by rank ("1st Rank", …).
+	 * Stats: pf2e itself casts a scroll/wand through a runtime `ItemSpellcasting`
+	 * entry (`<itemId>-casting`, built in `CreaturePF2e#prepareData` from the
+	 * best-DC entry that can cast it) — the section shows the best of those;
+	 * if none of its items is castable, the actor's best-DC entry.
+	 */
+	static _activationsOf(actor) {
+		const canWrite = this._canWrite(actor);
+		const casters = actor.spellcasting?.filter?.((e) => !!e?.statistic?.dc) ?? [];
+		const best = (entries) =>
+			entries.reduce((top, e) => (!top || e.statistic.dc.value > top.statistic.dc.value ? e : top), null);
+		const fallback = best(casters.filter((e) => e.category !== "items"));
+		const spellOf = (item) => {
+			try {
+				return item.embeddedSpell ?? null;
+			} catch {
+				return null;
+			}
+		};
+		const row = (item, spell) => {
+			const glyph = this._spellGlyph(spell?.system?.time?.value);
+			const uses = item.uses ?? item.system?.uses ?? {};
+			const max = Number(uses.max) || 0;
+			const quantity = Number(item.quantity ?? item.system?.quantity) || 0;
+			return {
+				id: item.id,
+				name: spell?.name ?? item.name,
+				itemName: item.name,
+				img: spell?.img ?? item.img,
+				glyph,
+				glyphIcon: glyph ? this._glyphIcon(glyph) : null,
+				timeText: glyph ? null : (spell?.system?.time?.value ?? ""),
+				defense: spell?.defense?.label ?? "",
+				range: spell?.system?.range?.value ?? "",
+				// Wands: charges; scrolls: how many are carried.
+				count: item.category === "wand" && max > 0 ? `${Number(uses.value) || 0}/${max}` : quantity > 1 ? `×${quantity}` : "",
+				needsDraw: item.isEquipped === false,
+				canWrite
+			};
+		};
+		const all = this._spellConsumables(actor);
+		return [
+			{ id: "scroll", label: Manager.localize("partyHub.scrolls") },
+			{ id: "wand", label: Manager.localize("partyHub.wands") }
+		]
+			.map((section) => {
+				const items = all.filter((item) => (item.category ?? item.system?.category) === section.id);
+				if (!items.length) return null;
+				const entry =
+					best(items.map((item) => actor.spellcasting?.get?.(`${item.id}-casting`)).filter((e) => e?.statistic?.dc)) ?? fallback;
+				const stat = entry?.statistic?.getChatData?.() ?? null;
+				const rank = Number(stat?.rank) || 0;
+				// Rank groups, ascending (cantrips first).
+				const byRank = new Map();
+				for (const item of items) {
+					const spell = spellOf(item);
+					const r = spell?.isCantrip ? 0 : Number(spell?.rank) || 0;
+					if (!byRank.has(r)) byRank.set(r, []);
+					byRank.get(r).push(row(item, spell));
+				}
+				const groups = [...byRank.entries()]
+					.sort(([a], [b]) => a - b)
+					.map(([r, rows]) => ({
+						id: r,
+						label: this._rankLabel(r),
+						rows: rows.sort((a, b) => a.name.localeCompare(b.name, game.i18n.lang))
+					}));
+				return {
+					...section,
+					stats: stat
+						? {
+								dc: stat.dc?.value ?? null,
+								mod: this._signed(stat.check?.mod ?? 0),
+								statSlug: stat.slug ?? null,
+								tradition: stat.label ? game.i18n.localize(stat.label) : "",
+								rank,
+								rankLabel: game.i18n.localize(`PF2E.ProficiencyLevel${rank}`)
+							}
+						: null,
+					groups
+				};
+			})
+			.filter(Boolean);
+	}
+
+	/** Cast from a wand/scroll = the item's own Use (`ConsumablePF2e#consume`). */
+	static async _useActivation(actor, itemId) {
+		const item = actor?.items.get(itemId);
+		if (!item || !this._canWrite(actor) || typeof item.consume !== "function") return;
+		return item.consume();
+	}
+
+	/**
+	 * Spells sub-tab buttons for a column: only non-empty ones, or all three
+	 * with the "always show" setting. The row itself is hidden when only one
+	 * button would show (user rule) — that group is shown directly.
+	 */
+	static _spellSubTabs(actor, side) {
+		const always = this._flagSetting("alwaysShowSpellTabs");
+		const filled = new Set(this._spellCollections(actor).map((c) => this._spellTabOfCollection(c)));
+		if (this._spellConsumables(actor).length) filled.add("activations");
+		const available = SPELL_TABS.filter((t) => always || filled.has(t.id));
+		const stored = this._spellTabs[side];
+		const active = available.some((t) => t.id === stored) ? stored : (available[0]?.id ?? "known-spells");
+		return {
+			active,
+			show: available.length > 1,
+			buttons: available.map((t) => ({ id: t.id, label: game.i18n.localize(t.labelKey), active: t.id === active }))
+		};
+	}
+
+	static _setSpellTab(side, id) {
+		if (!SIDES.includes(side) || !SPELL_TABS.some((t) => t.id === id) || this._spellTabs[side] === id) return;
+		this._spellTabs[side] = id;
+		this._scrollReset[side] = true;
+		this._render();
+	}
+
+	/** A spell of an entry — activation spells live on their scroll/wand, not in actor.items. */
+	static _spellOf(actor, entryId, spellId) {
+		return actor?.spellcasting?.collections?.get(entryId)?.get(spellId) ?? actor?.items.get(spellId) ?? null;
+	}
+
+	/** The sheet's draw-item for activations whose scroll/wand/staff isn't held. */
+	static async _drawItem(actor, itemId) {
+		const item = actor?.inventory?.get(itemId);
+		if (!item || !this._canWrite(actor)) return;
+		return actor.changeCarryType(item, { carryType: "held", handsHeld: 1 });
 	}
 
 	/** Port of the system's getActionGlyph map (spell `system.time.value`). */
@@ -949,8 +1589,8 @@ export class PartyHubTool {
 	 * `collection.entry.getSheetData({spells: collection})`), reshaped for the
 	 * hub: one block per entry, groups (ranks) with slots, rows per spell slot.
 	 */
-	static async _spellsOf(actor) {
-		const collections = this._spellCollections(actor);
+	static async _spellsOf(actor, spellTab = "known-spells") {
+		const collections = this._spellCollections(actor, spellTab);
 		const entries = await Promise.all(
 			collections.map(async (collection) => {
 				try {
@@ -989,6 +1629,10 @@ export class PartyHubTool {
 									defense: spell.defense?.label ?? "",
 									range: spell.system?.range?.value ?? "",
 									castRank: slot.castRank ?? spell.rank,
+									// Activations: the sheet shows Draw instead of Cast while the
+									// scroll/wand/staff isn't held (spell-collection.hbs).
+									parentItemId: spell.parentItem?.id ?? null,
+									needsDraw: spell.parentItem?.isEquipped === false,
 									slotId: data.isPrepared ? index : null,
 									hasSlot: !!data.isPrepared,
 									expended: !!slot.expended,
@@ -1035,6 +1679,8 @@ export class PartyHubTool {
 					rank,
 					rankLabel: game.i18n.localize(`PF2E.ProficiencyLevel${rank}`),
 					isPrepared: !!data.isPrepared,
+					// Rituals have no DC / attack line on the sheet.
+					isRitual: !!data.isRitual || spellTab === "rituals",
 					// Sheet shows "Spell Preparation" for prepared entries (character sheet only).
 					canPrepare: canWrite && !!data.isPrepared && actor.isOfType("character"),
 					isInnate: !!data.isInnate,
@@ -1053,13 +1699,12 @@ export class PartyHubTool {
 	 * only binds a click listener on the throwaway element; the sheet is
 	 * constructed but never rendered). The handler looks the entry up via the
 	 * closest `[data-container-id]`, reuses an already-open window, and opens
-	 * a new one otherwise. Popped-out hub: the window is moved into it.
+	 * a new one otherwise. The window becomes a child of the hub (`_adoptChild`).
 	 */
 	static async _openSpellPreparation(actor, entryId) {
 		const entry = actor?.items?.get(entryId);
 		if (!entry?.isOfType?.("spellcastingEntry") || !entry.isPrepared || !this._canWrite(actor)) return;
 		const appId = `spell-preparation-${entry.uuid}`;
-		const hubDoc = this._window?.element?.ownerDocument;
 		try {
 			const handlers = actor.sheet?.activateClickListener?.(document.createElement("div"));
 			const open = handlers?.["open-spell-preparation"];
@@ -1077,9 +1722,7 @@ export class PartyHubTool {
 			ui.notifications.error(error?.message ?? String(error));
 			return;
 		}
-		if (!hubDoc || hubDoc === document) return;
-		const app = await this._waitForApp(appId);
-		if (app) this._moveIntoDocument(app, hubDoc);
+		await this._adoptChild(appId);
 	}
 
 	/**
@@ -1124,8 +1767,8 @@ export class PartyHubTool {
 	}
 
 	/** Sheet's item-to-chat for spells (carries the cast rank). */
-	static _spellToChat(actor, spellId, castRank, event) {
-		const spell = actor?.items.get(spellId);
+	static _spellToChat(actor, spellId, castRank, event, entryId = null) {
+		const spell = this._spellOf(actor, entryId, spellId);
 		if (!spell) return;
 		return spell.toMessage(event, { data: { castRank: Number(castRank) || spell.rank } });
 	}
@@ -1231,6 +1874,8 @@ export class PartyHubTool {
 			equipped: !!item.isEquipped,
 			investable: isCharacter && !item.isStowed && item.isIdentified && item.isInvested !== null,
 			invested: !!item.isInvested,
+			// Sheet's item-line: hammer (repair-item) only while the item is damaged.
+			damaged: !!item.isDamaged,
 			consumable: item.isOfType("consumable"),
 			isContainer,
 			collapsed,
@@ -1242,8 +1887,10 @@ export class PartyHubTool {
 						over: (Number(item.percentFull) || 0) > 100
 					}
 				: null,
+			// Collapsed containers still render their contents (hidden by CSS) so the
+			// inventory search can find and show items inside them.
 			contents:
-				isContainer && !collapsed
+				isContainer
 					? [...item.contents].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map((c) => this._inventoryRow(c, isCharacter))
 					: []
 		};
@@ -1579,7 +2226,6 @@ export class PartyHubTool {
 			return;
 		}
 		this._setSidePanel(side, null);
-		const hubDoc = this._window?.element?.ownerDocument;
 		const user = game.user;
 		const layer = canvas?.tokens ?? null;
 		const characterDesc = Object.getOwnPropertyDescriptor(user, "character");
@@ -1599,11 +2245,8 @@ export class PartyHubTool {
 				else delete layer.controlled;
 			}
 		}
-		// Popped-out hub: bring the trade window (opens once the partner
-		// accepts, up to ~35 s) into the popout like the dailies window.
-		if (!hubDoc || hubDoc === document) return;
-		const app = await this._waitForApp("trade-dialog", 40000);
-		if (app) this._moveIntoDocument(app, hubDoc);
+		// The trade window opens once the partner accepts (up to ~35 s).
+		await this._adoptChild("trade-dialog", 40000);
 	}
 
 	/** Re-render even if a live-update guard would skip it (explicit user action). */
@@ -1749,6 +2392,13 @@ export class PartyHubTool {
 		try {
 			const item = await fromUuid(data.uuid);
 			if (!item) return;
+			// Spells (Compendium Browser, Quick Insert, sidebar…) → the sheet's own
+			// "create a scroll / wand" window, exactly like dropping on its Inventory tab.
+			// (The character's own spell: the sheet only re-sorts it, so nothing here.)
+			if (item.isOfType?.("spell")) {
+				if (item.actor?.uuid === actor.uuid) return;
+				return this._dropSpellAsConsumable(actor, event, data);
+			}
 			if (!item.isOfType?.("physical")) {
 				ui.notifications.warn(Manager.localize("partyHub.dropNotPhysical"));
 				return;
@@ -1775,6 +2425,33 @@ export class PartyHubTool {
 		}
 	}
 
+	/**
+	 * A spell dropped on the Inventory tab → pf2e's private consumable dialog
+	 * (choose Scroll / Wand / Cantrip Deck…, rank; GM + Alt = mystified), the
+	 * same window the character sheet opens. That dialog class is NOT exported;
+	 * the sheet's `_handleDroppedItem` only opens it when its own Inventory tab
+	 * is active (`this._tabs[0].active === "inventory"`) and the drop isn't on
+	 * an `.item-container`. The hub's sheet is constructed but never rendered,
+	 * so its tab state is flipped to "inventory" for this one drop and restored
+	 * afterwards. Rituals are added as spells and cantrips do nothing — both the
+	 * sheet's own behavior.
+	 */
+	static async _dropSpellAsConsumable(actor, event, data) {
+		const sheet = actor.sheet;
+		const tabs = sheet?._tabs?.[0];
+		if (typeof sheet?._onDropItem !== "function" || !tabs) {
+			ui.notifications.warn(Manager.localize("partyHub.sheetActionUnavailable"));
+			return;
+		}
+		const previous = tabs.active;
+		tabs.active = "inventory";
+		try {
+			await sheet._onDropItem(event, data);
+		} finally {
+			tabs.active = previous;
+		}
+	}
+
 	/** Mirror of InventoryPF2e#removeCurrency's failure checks (pf2e.mjs ~33324). */
 	static _canRemoveCoins(actor, coins, byValue) {
 		const have = actor.inventory?.currency;
@@ -1786,21 +2463,56 @@ export class PartyHubTool {
 	}
 
 	/**
-	 * Open pf2e-dailies' Daily Preparations window. When the hub itself is
-	 * popped out (its element lives in another window's document — the popout
-	 * module adopts the node), move the dailies window into that popout, the
-	 * same way the popout module moves dialogs (it can't recognize the dailies
-	 * app: its class name is minified, so its "Dialog" name heuristic fails).
+	 * Open pf2e-dailies' Daily Preparations window and make it a native child
+	 * of the hub (`_adoptChild`), so it opens in / follows the hub's window.
 	 */
 	static async _openDailies(actor) {
 		const api = this._dailiesApi();
 		if (!actor || !api?.canPrepareDailies?.(actor) || !actor.isOwner) return;
-		const hubDoc = this._window?.element?.ownerDocument;
 		await api.openDailiesInterface(actor);
-		if (!hubDoc || hubDoc === document) return;
-		const appId = `pf2e-dailies-interface-${actor.uuid}`;
-		const app = await this._waitForApp(appId);
-		if (app) this._moveIntoDocument(app, hubDoc);
+		await this._adoptChild(`pf2e-dailies-interface-${actor.uuid}`);
+	}
+
+	/**
+	 * Make a window opened from the hub (Spell Preparation, Trade, Daily prep —
+	 * all ApplicationV2, opened by system/module code we can't construct
+	 * ourselves) a native core v14 CHILD of the hub via `renderChild`:
+	 * - hub natively detached → the child is moved into the hub's browser
+	 *   window (core `#adoptIntoWindow`), drags/z-order are core's;
+	 * - hub on the main screen → it's only registered, so it follows the hub
+	 *   when the hub is detached / re-attached later.
+	 * Either way the child keeps core's own Detach button (children may detach
+	 * into their own window).
+	 */
+	static async _adoptChild(appId, timeout) {
+		const app = await this._waitForApp(appId, timeout);
+		const hub = this._window;
+		if (!app || !hub?.rendered) return;
+		try {
+			await hub.renderChild(app);
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub renderChild failed for ${appId}`, error);
+			return;
+		}
+		if (hub.window?.windowId) this._centerInWindow(app);
+	}
+
+	/**
+	 * Center a child inside the detached hub's browser window. Core's
+	 * `#adoptIntoWindow` keeps the main-screen left/top and only clamps it to
+	 * the (smaller) detached viewport, which pushed children into the
+	 * bottom-right corner. Core's `_updatePosition` clamps again, so a child
+	 * larger than the window ends up at the top-left instead of off-screen.
+	 */
+	static _centerInWindow(app) {
+		const el = app?.element;
+		if (!el || typeof app.setPosition !== "function") return;
+		const { clientWidth, clientHeight } = el.ownerDocument.documentElement;
+		const { width, height } = el.getBoundingClientRect();
+		app.setPosition({
+			left: Math.max(0, Math.round((clientWidth - width) / 2)),
+			top: Math.max(0, Math.round((clientHeight - height) / 2))
+		});
 	}
 
 	/** Poll for a rendered ApplicationV2 by id (dailies builds its data async first). */
@@ -1812,36 +2524,6 @@ export class PartyHubTool {
 			await new Promise((r) => setTimeout(r, step));
 		}
 		return null;
-	}
-
-	/**
-	 * Move a rendered ApplicationV2 window into another (popout) document,
-	 * centered — mirrors the popout module's moveDialog: adoptNode keeps the
-	 * element's listeners, setPosition is neutralized while it lives there
-	 * (core clamps positions to the MAIN window) and restored on close.
-	 */
-	static _moveIntoDocument(app, targetDoc) {
-		const node = app.element;
-		if (!node || node.ownerDocument === targetDoc) return;
-		const adopted = targetDoc.adoptNode(node);
-		Object.assign(adopted.style, {
-			position: "fixed",
-			top: "50%",
-			left: "50%",
-			transform: "translate(-50%, -50%)",
-			zIndex: "1000",
-			maxHeight: "95vh"
-		});
-		targetDoc.body.appendChild(adopted);
-		const oldSetPosition = app.setPosition.bind(app);
-		const oldClose = app.close.bind(app);
-		app.setPosition = () => app.position;
-		app.close = (...args) => {
-			app.setPosition = oldSetPosition;
-			app.close = oldClose;
-			return oldClose(...args);
-		};
-		console.log(`${Manager.id} | party-hub moved ${app.id} into the popped-out hub window`);
 	}
 
 	/* -------------------------------------------- */
@@ -1899,11 +2581,58 @@ export class PartyHubTool {
 	}
 
 	/**
+	 * Inventory search: hides rows in place (no re-render, so typing keeps
+	 * focus). A row shows when its name matches or any item inside it does;
+	 * a matching container shows all its contents. Sections with no visible
+	 * rows are hidden with their header; a "no matches" line appears when
+	 * nothing is left.
+	 */
+	static _filterInventory(scroll, term) {
+		if (!scroll) return;
+		const q = String(term ?? "").trim().toLocaleLowerCase();
+		scroll.classList.toggle("ph-searching", !!q); // opens closed containers (CSS)
+		const hide =(el, hidden) => el?.classList.toggle("ph-inv-filtered", hidden);
+		const visit = (li, forced) => {
+			const name = li.querySelector(":scope > .ph-inv-line .ph-inv-name")?.textContent ?? "";
+			const self = forced || !q || name.toLocaleLowerCase().includes(q);
+			let child = false;
+			li.querySelectorAll(":scope > .ph-inv-contents > .ph-inv-item").forEach((c) => {
+				if (visit(c, self)) child = true;
+			});
+			const show = self || child;
+			hide(li, !show);
+			return show;
+		};
+		let total = 0;
+		let lists = 0;
+		scroll.querySelectorAll(":scope > .ph-inv-list").forEach((ul) => {
+			lists++;
+			let shown = 0;
+			ul.querySelectorAll(":scope > .ph-inv-item").forEach((li) => {
+				if (visit(li, false)) shown++;
+			});
+			hide(ul, !shown);
+			const head = ul.previousElementSibling;
+			if (head?.classList.contains("ph-inv-header")) hide(head, !shown);
+			total += shown;
+		});
+		let none = scroll.querySelector(":scope > .ph-inv-nomatch");
+		const empty = !!q && lists > 0 && total === 0;
+		if (empty && !none) {
+			none = scroll.ownerDocument.createElement("p");
+			none.className = "ph-none ph-inv-nomatch";
+			none.textContent = Manager.localize("partyHub.noSearchMatches");
+			scroll.append(none);
+		}
+		hide(none, !empty);
+	}
+
+	/**
 	 * Slow back-and-forth auto-scroll for an overflowing list: wait, scroll
 	 * down, wait at the bottom, scroll back up, repeat. Paused while hovered
 	 * (manual wheel/scrollbar scrolling works then). The loop ends by itself
 	 * once the element leaves the DOM, and uses the element's own window so
-	 * it keeps running in a popout.
+	 * it keeps running in a detached window.
 	 *
 	 * Every hub re-render (button clicks, actor updates) replaces the list
 	 * element, so the scroll position, direction and pause live in
@@ -1912,39 +2641,42 @@ export class PartyHubTool {
 	 */
 	static _autoScrollState = new Map();
 
-	static _autoScroll(el, key) {
-		const SPEED = 14; // px per second
+	static _autoScroll(el, key, axis = "y") {
+		const SPEED = axis === "x" ? 20 : 14; // px per second
 		const PAUSE = 1500; // ms at each end
+		// axis "x" = right then back left (one-line minimized IWR rows), "y" = down/up.
+		const prop = axis === "x" ? "scrollLeft" : "scrollTop";
+		const range = () => (axis === "x" ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight);
 		const frame = (fn) => (el.ownerDocument?.defaultView ?? window).requestAnimationFrame(fn);
 		let state = key ? this._autoScrollState.get(key) : null;
 		if (!state) {
 			state = { pos: 0, dir: 1, pauseUntil: Date.now() + PAUSE };
 			if (key) this._autoScrollState.set(key, state);
 		}
-		el.scrollTop = state.pos;
+		el[prop] = state.pos;
 		let last = null;
 		let hovered = el.matches(":hover");
 		el.addEventListener("pointerenter", () => (hovered = true));
 		el.addEventListener("pointerleave", () => {
 			hovered = false;
-			state.pos = el.scrollTop;
+			state.pos = el[prop];
 			last = null;
 			state.pauseUntil = Date.now() + PAUSE;
 		});
 		el.addEventListener("scroll", () => {
-			if (hovered) state.pos = el.scrollTop; // remember manual scrolling too
+			if (hovered) state.pos = el[prop]; // remember manual scrolling too
 		});
 		const step = () => {
 			if (!el.isConnected) return;
 			const now = Date.now();
-			const max = el.scrollHeight - el.clientHeight;
+			const max = range();
 			if (max <= 1 || hovered || now < state.pauseUntil) {
 				last = null;
 				return frame(step);
 			}
 			if (last !== null) {
 				state.pos = Math.min(max, Math.max(0, state.pos + (state.dir * SPEED * (now - last)) / 1000));
-				el.scrollTop = state.pos;
+				el[prop] = state.pos;
 				if ((state.dir > 0 && state.pos >= max) || (state.dir < 0 && state.pos <= 0)) {
 					state.dir = -state.dir;
 					state.pauseUntil = now + PAUSE;
@@ -2037,6 +2769,59 @@ export class PartyHubTool {
 		return params;
 	}
 
+	/**
+	 * Saving throws — port of the character sheet sidebar's `ul.saves`
+	 * (partials/sidebar.hbs): label, proficiency rank, d20 (`roll-check` →
+	 * `getStatistic(slug).roll`) + modifier with its breakdown tooltip, in the
+	 * sheet's order. NPCs have no save ranks, so no pill there.
+	 */
+	static _savesOf(actor) {
+		const isCharacter = actor.isOfType?.("character");
+		return ["fortitude", "reflex", "will"]
+			.map((slug) => {
+				const stat = actor.saves?.[slug] ?? actor.getStatistic?.(slug);
+				if (!stat) return null;
+				const label = game.i18n.localize(stat.label ?? CONFIG.PF2E.saves?.[slug] ?? slug);
+				const rank = isCharacter ? Math.clamp(Number(stat.rank) || 0, 0, 4) : null;
+				return {
+					slug,
+					label,
+					mod: this._signed(stat.mod ?? 0),
+					rank,
+					rankLabel: rank === null ? null : game.i18n.localize(`PF2E.ProficiencyLevel${rank}`),
+					modifiersHtml: this._modifiersHtml(stat.check?.modifiers ?? stat.modifiers ?? [], label)
+				};
+			})
+			.filter(Boolean);
+	}
+
+	/**
+	 * Attribute check (Strength … Charisma) through pf2e's own exported check
+	 * pipeline — NOT the attribute-roll tool (user rule: it may be removed).
+	 * pf2e has no attribute Statistic, so a CheckModifier is built from the
+	 * prepared modifier, and `game.pf2e.Check.roll` makes the native card:
+	 * same roll params as every hub roll (shift = check dialog, ctrl = secret).
+	 */
+	static async _rollAttribute(actor, event, slug) {
+		const attr = actor?.system?.abilities?.[slug];
+		const { Check, CheckModifier, Modifier } = game.pf2e ?? {};
+		if (!attr || !Check || !CheckModifier || !Modifier) return null;
+		const label = game.i18n.localize(attr.label ?? CONFIG.PF2E.abilities?.[slug] ?? slug);
+		const modifier = new Modifier({ slug, label, modifier: Number(attr.mod) || 0, type: "ability", ability: slug });
+		const check = new CheckModifier(`${slug}-check`, { modifiers: [] }, [modifier]);
+		return Check.roll(check, {
+			actor,
+			type: "check",
+			title: game.i18n.localize(`PF2E.AbilityCheck.${slug}`),
+			domains: ["check", `${slug}-check`],
+			...this._rollParams(event)
+		});
+	}
+
+	static _rollSave(actor, event, slug) {
+		return actor?.getStatistic?.(slug)?.roll(this._rollParams(event));
+	}
+
 	/** Sheet's roll-check for perception (data-secret → gm/blind). */
 	static _rollPerception(actor, event, secret) {
 		const params = this._rollParams(event);
@@ -2048,6 +2833,52 @@ export class PartyHubTool {
 	static _rollInitiative(actor, event) {
 		if (!actor?.initiative) return null;
 		return actor.initiative.roll(this._rollParams(event));
+	}
+
+	/* Auto roll initiative (setting `autoRollInitiative`, players only) ---------- */
+
+	/** Combatant ids whose auto roll is in flight (hooks fire several times per change). */
+	static _autoInitBusy = new Set();
+
+	/** Debounced: a new encounter fires createCombat + createCombatant(s) + updates at once. */
+	static _scheduleAutoInitiative() {
+		if (game.user.isGM) return;
+		clearTimeout(this._autoInitTimer);
+		this._autoInitTimer = setTimeout(() => {
+			this._autoRollInitiative().catch((error) =>
+				console.error(`${Manager.id} | party-hub auto initiative failed`, error)
+			);
+		}, 250);
+	}
+
+	/**
+	 * Same condition that enables the hub's initiative d20: the assigned
+	 * character is in the current encounter (`game.combat`, what pf2e's
+	 * `actor.initiative.roll` uses) and has no initiative yet. Rolls with the
+	 * character's chosen initiative statistic, dialog hidden (macro rule).
+	 * Works whether or not the hub window is open. GM clients never roll.
+	 */
+	static async _autoRollInitiative() {
+		if (game.user.isGM || !Manager.isEnabled(this.id) || !this._flagSetting("autoRollInitiative")) return;
+		const combat = game.combat;
+		if (!combat) return;
+		const assigned = new Set(SIDES.map((side) => this._assignments()[side]).filter(Boolean));
+		if (!assigned.size) return;
+		for (const combatant of combat.combatants) {
+			const actor = combatant.actor;
+			if (!actor || !assigned.has(actor.id) || !actor.isOwner || !actor.initiative) continue;
+			if (combatant.initiative !== null && combatant.initiative !== undefined) continue;
+			if (this._autoInitBusy.has(combatant.id)) continue;
+			this._autoInitBusy.add(combatant.id);
+			try {
+				console.log(`${Manager.id} | party-hub auto-rolling initiative for ${actor.name}`);
+				// combatant passed explicitly (ActorInitiative#roll uses it when its actor
+				// matches), so pf2e never searches/creates one itself.
+				await actor.initiative.roll({ combatant, skipDialog: true });
+			} finally {
+				this._autoInitBusy.delete(combatant.id);
+			}
+		}
 	}
 
 	/** Sheet's `system.initiative.statistic` select. */
@@ -2098,6 +2929,7 @@ export class PartyHubTool {
 			bulkMax: game.i18n.localize("PF2E.BulkMaxLabel"),
 			quantity: game.i18n.localize("PF2E.QuantityLabel"),
 			cast: game.i18n.localize("PF2E.Item.Spell.Cast.Verb"),
+			draw: game.i18n.localize("PF2E.Actions.Interact.Draw.Title"),
 			spellDc: game.i18n.localize("PF2E.Actor.Creature.Spellcasting.DC"),
 			focusPool: game.i18n.localize("PF2E.Focus.Pool"),
 			expendSpell: game.i18n.localize("PF2E.ExpendSpellTitle"),
@@ -2121,6 +2953,12 @@ export class PartyHubTool {
 			createSkill: game.i18n.localize("PF2E.CreateSkillTitle"),
 			addCombatProficiency: game.i18n.localize("PF2E.AddCombatProficiency.Title"),
 			deleteItem: game.i18n.localize("PF2E.DeleteItemTitle"),
+			repairItem: game.i18n.localize("PF2E.RepairItemTitle"),
+			editItem: game.i18n.localize("PF2E.EditItemTitle"),
+			attributeModifiers: game.i18n.localize("PF2E.Actor.Creature.AttributeModifiers"),
+			keyAttribute: game.i18n.localize("PF2E.Actor.Character.Attribute.Key"),
+			browse: game.i18n.localize("PF2E.BrowseLabel"),
+			createFeat: game.i18n.localize("PF2E.Actor.Character.CreateFeat"),
 			feet: game.i18n.localize("PF2E.TravelSpeed.FeetAcronym"),
 			perception: game.i18n.localize("PF2E.PerceptionLabel"),
 			initiative: game.i18n.localize("PF2E.InitiativeLabel"),
@@ -2142,7 +2980,43 @@ export class PartyHubTool {
 			// Settings view only needs its own form data (columns aren't drawn).
 			return { settingsView: true, settings: this._settingsContext(), i18n, labels };
 		}
-		return { columns: await Promise.all(SIDES.map((side) => this._column(side))), i18n, labels };
+		// One character assigned (either side) → that character fills the whole
+		// window; none → a single "Assign characters" panel instead of two.
+		const all = await Promise.all(SIDES.map((side) => this._column(side)));
+		const filled = all.filter((col) => !col.empty);
+		const columns = filled.length ? filled : all.slice(0, 1);
+		return { columns, single: columns.length === 1, i18n, labels };
+	}
+
+	/** Width last used for a layout ("single" | "double"), or null if never saved. */
+	static _layoutWidth(layout) {
+		let saved = {};
+		try {
+			saved = Manager.setting(this.id, "layoutWidths") ?? {};
+		} catch {
+			/* not registered yet */
+		}
+		const width = Number(saved[layout]);
+		return Number.isFinite(width) && width >= 200 ? width : null;
+	}
+
+	/** Remember the width used for a layout (debounced, user setting). */
+	static _rememberLayoutWidth(layout, width) {
+		if (!layout || !Number.isFinite(width)) return;
+		this._pendingLayoutWidths = { ...(this._pendingLayoutWidths ?? {}), [layout]: Math.round(width) };
+		this._flushLayoutWidths ??= foundry.utils.debounce(() => {
+			const pending = this._pendingLayoutWidths;
+			this._pendingLayoutWidths = null;
+			if (!pending) return;
+			let saved = {};
+			try {
+				saved = Manager.setting(this.id, "layoutWidths") ?? {};
+			} catch {
+				return;
+			}
+			game.settings.set(Manager.id, `${this.id}.layoutWidths`, { ...saved, ...pending });
+		}, 1000);
+		this._flushLayoutWidths();
 	}
 }
 
@@ -2193,6 +3067,7 @@ class PartyHubWindow extends rememberWindowPosition(
 		});
 		const close = this.window.close ?? header.querySelector('[data-action="close"]');
 		header.insertBefore(button, close ?? null);
+		// Detach / Attach button: global DetachButtonTool (every v2 window).
 	}
 
 	/**
@@ -2204,21 +3079,121 @@ class PartyHubWindow extends rememberWindowPosition(
 		await super._preRender?.(context, options);
 		this._scrollMemory = {};
 		this.element?.querySelectorAll(".ph-column[data-side]").forEach((col) => {
-			const list = col.querySelector(".ph-sections");
+			// .ph-scroll = the element that scrolls (.ph-sections, or the Inventory item list)
+			const list = col.querySelector(".ph-scroll");
 			if (list) this._scrollMemory[col.dataset.side] = list.scrollTop;
 		});
+		// A live re-render must not steal the inventory search box's focus mid-typing.
+		const active = this.element?.ownerDocument?.activeElement;
+		this._searchFocus = active?.matches?.("[data-ph-inv-search]") && this.element.contains(active)
+			? { side: active.closest("[data-side]")?.dataset.side, start: active.selectionStart, end: active.selectionEnd }
+			: null;
+	}
+
+	/**
+	 * One character assigned → narrow window, two → wide, each back to the
+	 * width last used for that layout (defaults 360 / 640). The first render
+	 * keeps the remembered window size for two characters if no layout width
+	 * was saved yet. A hub that is the primary app of its own detached browser
+	 * window is left alone (the browser window sets its size).
+	 */
+	_applyLayoutWidth(context) {
+		if (context?.settingsView) return;
+		const layout = context?.single ? "single" : "double";
+		if (this._layout === layout) return;
+		const first = this._layout === undefined;
+		this._layout = layout;
+		if (this.window?.windowId && this.window.windowId === this.id) return;
+		let width = PartyHubTool._layoutWidth(layout);
+		if (width === null) {
+			if (first && layout === "double") return;
+			width = PartyHubTool.LAYOUT_WIDTH_DEFAULTS[layout];
+		}
+		if (Math.round(this.position?.width ?? 0) !== Math.round(width)) this.setPosition({ width });
+	}
+
+	/**
+	 * One character with its tab area closed → the window shrinks to end right
+	 * under the tab buttons (re-fitted on every render, so it also grows when the
+	 * fixed part gets taller); opening the area, a second character, a column
+	 * panel or the settings view gives back the height it had before. Skipped
+	 * for a hub that is the primary app of its own detached browser window.
+	 */
+	_applyCollapsedHeight(context) {
+		if (this.window?.windowId && this.window.windowId === this.id) return;
+		const col = !context?.settingsView && context?.single ? context.columns?.[0] : null;
+		const current = Number.isFinite(this.position?.height) ? this.position.height : this.element.offsetHeight;
+		if (!col?.collapsed) {
+			if (this._expandedHeight == null) return;
+			const height = this._expandedHeight;
+			this._expandedHeight = null;
+			if (Math.round(current) !== Math.round(height)) this.setPosition({ height });
+			return;
+		}
+		const column = this.element.querySelector(".ph-column[data-side]");
+		const tabbar = column?.querySelector(".ph-tabbar");
+		if (!tabbar) return;
+		const style = getComputedStyle(column);
+		const needed = tabbar.getBoundingClientRect().bottom + parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth);
+		const slack = column.getBoundingClientRect().bottom - needed;
+		if (Math.abs(slack) < 1) return;
+		this._expandedHeight ??= current;
+		this.setPosition({ height: Math.ceil(current - slack) });
+	}
+
+	/** Closing while shrunk: remember the open-area height, not the small one. */
+	_onClose(options) {
+		if (this._expandedHeight != null && this.position) this.position.height = this._expandedHeight;
+		this._expandedHeight = null;
+		return super._onClose(options);
+	}
+
+	/** Manual resizes are remembered for the current layout. */
+	_onPosition(position) {
+		const result = super._onPosition(position);
+		const detachedPrimary = this.window?.windowId && this.window.windowId === this.id;
+		if (this.rendered && this._layout && !detachedPrimary) PartyHubTool._rememberLayoutWidth(this._layout, position?.width);
+		return result;
 	}
 
 	_onRender(context, options) {
 		const root = this.element;
 		if (!root) return;
+		this._applyLayoutWidth(context);
+		this._applyCollapsedHeight(context);
+
+		// Inventory search: restore the term (+ focus/caret) and filter BEFORE the
+		// scroll restore below, so the remembered position fits the filtered list.
+		root.querySelectorAll("[data-ph-inv-search]").forEach((input) => {
+			const side = input.closest("[data-side]")?.dataset.side;
+			const scroll = input.closest(".ph-sections")?.querySelector(".ph-inv-scroll");
+			input.value = PartyHubTool._invSearch[side] ?? "";
+			PartyHubTool._filterInventory(scroll, input.value);
+			input.addEventListener("input", () => {
+				PartyHubTool._invSearch[side] = input.value;
+				PartyHubTool._filterInventory(scroll, input.value);
+			});
+			input.addEventListener("keydown", (event) => {
+				if (event.key === "Enter") event.preventDefault();
+			});
+			const focus = this._searchFocus;
+			if (focus && focus.side === side) {
+				input.focus({ preventScroll: true });
+				try {
+					input.setSelectionRange(focus.start ?? input.value.length, focus.end ?? input.value.length);
+				} catch {
+					/* type=search may refuse selection ranges in some engines */
+				}
+			}
+		});
+		this._searchFocus = null;
 
 		// Restore each column's scroll position (see _preRender).
 		// A tab switch starts that column at the top (new content).
 		root.querySelectorAll(".ph-column[data-side]").forEach((col) => {
 			const side = col.dataset.side;
 			const top = this._scrollMemory?.[side];
-			const list = col.querySelector(".ph-sections");
+			const list = col.querySelector(".ph-scroll");
 			if (list && top && !PartyHubTool._scrollReset[side]) list.scrollTop = top;
 		});
 		PartyHubTool._scrollReset = {};
@@ -2228,6 +3203,14 @@ class PartyHubWindow extends rememberWindowPosition(
 			PartyHubTool._autoScroll(
 				list,
 				`${list.closest("[data-actor-id]")?.dataset.actorId}:${list.closest("[data-iwr]")?.dataset.iwr}`
+			)
+		);
+		// Minimized IWRs: one line per kind, scrolls right and back left when too long.
+		root.querySelectorAll(".ph-iwr-line-tags").forEach((list) =>
+			PartyHubTool._autoScroll(
+				list,
+				`${list.closest("[data-actor-id]")?.dataset.actorId}:mini:${list.closest("[data-iwr]")?.dataset.iwr}`,
+				"x"
 			)
 		);
 
@@ -2257,6 +3240,17 @@ class PartyHubWindow extends rememberWindowPosition(
 			});
 			form.querySelector("[data-ph-settings-save]")?.addEventListener("click", () => PartyHubTool._saveSettings(form));
 			form.querySelector("[data-ph-settings-back]")?.addEventListener("click", () => PartyHubTool._setView("main"));
+			// "Hide IWR box when empty" means nothing with Minimized IWRs (that mode
+			// already hides empty kinds) → greyed out and disabled while it's ticked.
+			const minimized = form.elements.minimizedIwr;
+			const hideEmpty = form.elements.hideEmptyIwr;
+			const syncIwrOptions = () => {
+				if (!minimized || !hideEmpty) return;
+				hideEmpty.disabled = minimized.checked;
+				hideEmpty.closest(".form-group")?.classList.toggle("ph-disabled", minimized.checked);
+			};
+			minimized?.addEventListener("change", syncIwrOptions);
+			syncIwrOptions();
 			form.querySelector("[data-ph-hp-reset]")?.addEventListener("click", () => {
 				const d = PartyHubTool.HP_THRESHOLD_DEFAULTS;
 				form.elements.hpMid.value = d.mid;
@@ -2361,6 +3355,10 @@ class PartyHubWindow extends rememberWindowPosition(
 						input.blur();
 					}
 				});
+			// Attribute d20 / modifier → native attribute check (own code, no attribute-roll tool).
+			block.querySelectorAll("[data-ph-attr-roll]").forEach((el) =>
+				el.addEventListener("click", (event) => PartyHubTool._rollAttribute(actor, event, el.dataset.phAttrRoll))
+			);
 			// d20 / modifier → the sheet's roll-check.
 			block.querySelectorAll("[data-ph-skill-roll]").forEach((el) =>
 				el.addEventListener("click", (event) =>
@@ -2411,6 +3409,88 @@ class PartyHubWindow extends rememberWindowPosition(
 			);
 		});
 
+		// Feats tab — the sheet's feat-slot controls (its own handlers via _sheetAction).
+		root.querySelectorAll("[data-ph-feats]").forEach((block) => {
+			const actor = game.actors.get(block.closest("[data-actor-id]")?.dataset.actorId);
+			if (!actor) return;
+			const featOf = (el) => actor.items.get(el.closest("[data-ph-feat]")?.dataset.phFeat);
+			block.querySelectorAll("[data-ph-feat-chat]").forEach((el) =>
+				el.addEventListener("click", (event) => featOf(el)?.toMessage(event))
+			);
+			block.querySelectorAll("[data-ph-feat-sheet], [data-ph-feat-edit]").forEach((el) =>
+				el.addEventListener("click", () => featOf(el)?.sheet.render(true))
+			);
+			// Trash can → the sheet's delete-item (its confirm dialog; Shift skips it).
+			block.querySelectorAll("[data-ph-feat-delete]").forEach((el) =>
+				el.addEventListener("click", (event) => {
+					const itemId = el.closest("[data-ph-feat]")?.dataset.phFeat;
+					if (itemId) PartyHubTool._sheetAction(actor, "delete-item", { holderData: { itemId }, shiftKey: event.shiftKey });
+				})
+			);
+			// Browse (section header or an empty slot) → the sheet's browse-feats:
+			// Compendium Browser pre-filtered for that group/slot.
+			block.querySelectorAll("[data-ph-feat-browse]").forEach((el) =>
+				el.addEventListener("click", () => {
+					const holderData = { groupId: el.closest("[data-group-id]")?.dataset.groupId ?? "" };
+					const slotId = el.closest("[data-slot-id]")?.dataset.slotId;
+					if (slotId) holderData.slotId = slotId;
+					const targetData = el.dataset.level ? { level: el.dataset.level } : {};
+					PartyHubTool._sheetAction(actor, "browse-feats", { holderData, targetData });
+				})
+			);
+			block.querySelector("[data-ph-feat-create]")?.addEventListener("click", () =>
+				PartyHubTool._sheetAction(actor, "create-feat")
+			);
+			block.querySelectorAll("input[data-ph-feat-limit]").forEach((input) => {
+				input.addEventListener("keydown", (event) => {
+					if (event.key === "Enter") {
+						event.preventDefault();
+						input.blur();
+					}
+				});
+				input.addEventListener("change", () => PartyHubTool._setFeatLimit(actor, input.dataset.phFeatLimit, input.value));
+			});
+			// Own top-level feats are draggable (between slots, or onto other sheets).
+			block.querySelectorAll("[data-ph-feat-drag]").forEach((line) =>
+				line.addEventListener("dragstart", (event) => {
+					event.stopPropagation();
+					const item = featOf(line);
+					if (!item || !event.dataTransfer) return;
+					event.dataTransfer.setData("text/plain", JSON.stringify(item.toDragData()));
+					event.dataTransfer.effectAllowed = "copyMove";
+				})
+			);
+		});
+
+		// Feats tab accepts dropped feats (compendium/sidebar → insert; own → move).
+		root.querySelectorAll("[data-ph-feat-drop]").forEach((zone) => {
+			const actor = game.actors.get(zone.closest("[data-actor-id]")?.dataset.actorId);
+			if (!actor) return;
+			const clear = () => {
+				zone.classList.remove("ph-inv-drop-active");
+				zone.querySelectorAll(".ph-drop-target").forEach((el) => el.classList.remove("ph-drop-target"));
+			};
+			zone.addEventListener("dragover", (event) => {
+				event.preventDefault();
+				zone.classList.add("ph-inv-drop-active");
+				zone.querySelectorAll(".ph-drop-target").forEach((el) => el.classList.remove("ph-drop-target"));
+				const target = event.target.closest?.("[data-slot-id]") ?? event.target.closest?.("[data-group-id]");
+				target?.classList.add("ph-drop-target");
+			});
+			zone.addEventListener("dragleave", (event) => {
+				if (!zone.contains(event.relatedTarget)) clear();
+			});
+			zone.addEventListener("drop", (event) => {
+				event.preventDefault();
+				// No stopPropagation: tools like Quick Insert close themselves on
+				// the document-level `drop` (the sheet doesn't stop it either).
+				clear();
+				// dataTransfer is unreadable after this handler returns.
+				const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
+				PartyHubTool._dropFeat(actor, event, data);
+			});
+		});
+
 		// Inventory tab accepts dropped items (sidebar, compendium, other actors).
 		root.querySelectorAll("[data-ph-inv-drop]").forEach((zone) => {
 			const actor = game.actors.get(zone.closest("[data-actor-id]")?.dataset.actorId);
@@ -2428,7 +3508,8 @@ class PartyHubWindow extends rememberWindowPosition(
 			});
 			zone.addEventListener("drop", (event) => {
 				event.preventDefault();
-				event.stopPropagation();
+				// No stopPropagation: Quick Insert closes itself on the
+				// document-level `drop` (real report — it stayed open over the hub).
 				zone.classList.remove("ph-inv-drop-active");
 				zone.querySelectorAll(".ph-drop-target").forEach((el) => el.classList.remove("ph-drop-target"));
 				// Read the drag data and the container under the cursor NOW:
@@ -2462,6 +3543,32 @@ class PartyHubWindow extends rememberWindowPosition(
 			btn.addEventListener("click", () => PartyHubTool._setTab(side, btn.dataset.phTab));
 		});
 
+		// Spells sub-tabs (Known Spells | Rituals | Activations).
+		// Activations rows (carried wands / scrolls): chat, item sheet, Cast (= item Use), Draw.
+		root.querySelectorAll("[data-ph-activation]").forEach((rowEl) => {
+			const actor = game.actors.get(rowEl.closest("[data-actor-id]")?.dataset.actorId);
+			const itemId = rowEl.dataset.phActivation;
+			const item = () => actor?.items.get(itemId);
+			rowEl.querySelector("[data-ph-activation-chat]")?.addEventListener("click", (event) => item()?.toMessage(event));
+			rowEl.querySelector("[data-ph-activation-sheet]")?.addEventListener("click", () => item()?.sheet.render(true));
+			rowEl.querySelector("[data-ph-activation-draw]")?.addEventListener("click", () => PartyHubTool._drawItem(actor, itemId));
+			rowEl.querySelector("[data-ph-activation-use]")?.addEventListener("click", async (event) => {
+				const btn = event.currentTarget;
+				if (btn.disabled) return;
+				btn.disabled = true;
+				try {
+					await PartyHubTool._useActivation(actor, itemId);
+				} finally {
+					btn.disabled = false;
+				}
+			});
+		});
+
+		root.querySelectorAll("[data-ph-spell-tab]").forEach((btn) => {
+			const side = btn.closest("[data-side]")?.dataset.side;
+			btn.addEventListener("click", () => PartyHubTool._setSpellTab(side, btn.dataset.phSpellTab));
+		});
+
 		// Inventory rows — the sheet's item-line controls.
 		root.querySelectorAll("[data-ph-inv-item]").forEach((rowEl) => {
 			const actor = game.actors.get(rowEl.closest("[data-actor-id]")?.dataset.actorId);
@@ -2470,6 +3577,15 @@ class PartyHubWindow extends rememberWindowPosition(
 			const own = (sel) => [...rowEl.querySelectorAll(sel)].filter((el) => el.closest("[data-ph-inv-item]") === rowEl);
 			own("[data-ph-inv-chat]").forEach((el) => el.addEventListener("click", (event) => item()?.toMessage(event)));
 			own("[data-ph-inv-sheet]").forEach((el) => el.addEventListener("click", () => item()?.sheet.render(true)));
+			// Hammer → the sheet's repair-item: pf2e's Repair action for this item.
+			// Unlike the sheet (which leaves the roller to the selected token /
+			// assigned character), the hub passes this column's character.
+			own("[data-ph-inv-repair]").forEach((el) =>
+				el.addEventListener("click", (event) => {
+					const target = item();
+					if (target) game.pf2e.actions.repair({ event, item: target, actors: [actor] });
+				})
+			);
 			// Trash can → the sheet's own delete-item (its confirm dialog; Shift skips it).
 			own("[data-ph-inv-delete]").forEach((el) =>
 				el.addEventListener("click", (event) => {
@@ -2532,7 +3648,7 @@ class PartyHubWindow extends rememberWindowPosition(
 				});
 				slotEl.addEventListener("drop", (event) => {
 					event.preventDefault();
-					event.stopPropagation();
+					// Let it bubble (Quick Insert closes on the document-level drop).
 					slotEl.classList.remove("ph-drop-target");
 					PartyHubTool._dropSpellOnSlot(actor, entryId, slotEl.dataset.groupId, slotEl.dataset.slotId, event);
 				});
@@ -2557,10 +3673,15 @@ class PartyHubWindow extends rememberWindowPosition(
 			entryEl.querySelectorAll("[data-ph-spell]").forEach((rowEl) => {
 				const { phSpell: spellId, castRank, slotId, groupId } = rowEl.dataset;
 				rowEl.querySelector("[data-ph-spell-chat]")?.addEventListener("click", (event) =>
-					PartyHubTool._spellToChat(actor, spellId, castRank, event)
+					PartyHubTool._spellToChat(actor, spellId, castRank, event, entryId)
 				);
-				rowEl.querySelector("[data-ph-spell-sheet]")?.addEventListener("click", () =>
-					actor?.items.get(spellId)?.sheet.render(true)
+				// Activation spells live on their scroll/wand/staff → open that item's sheet.
+				rowEl.querySelector("[data-ph-spell-sheet]")?.addEventListener("click", () => {
+					const spell = PartyHubTool._spellOf(actor, entryId, spellId);
+					(spell?.parentItem ?? spell)?.sheet?.render(true);
+				});
+				rowEl.querySelector("[data-ph-draw]")?.addEventListener("click", () =>
+					PartyHubTool._drawItem(actor, rowEl.querySelector("[data-ph-draw]").dataset.phDraw)
 				);
 				rowEl.querySelector("[data-ph-cast]")?.addEventListener("click", async (event) => {
 					const btn = event.currentTarget;
@@ -2651,6 +3772,12 @@ class PartyHubWindow extends rememberWindowPosition(
 			);
 		});
 
+		// Saving throws: d20 = the sheet's roll-check for that save.
+		root.querySelectorAll("[data-ph-save-roll]").forEach((el) => {
+			const actor = game.actors.get(el.closest("[data-actor-id]")?.dataset.actorId);
+			el.addEventListener("click", (event) => PartyHubTool._rollSave(actor, event, el.dataset.phSaveRoll));
+		});
+
 		// Speeds: Swim / Climb d20 = the sheet's use-action.
 		root.querySelectorAll("[data-ph-speed-action]").forEach((el) =>
 			el.addEventListener("click", (event) => {
@@ -2739,6 +3866,28 @@ class PartyHubWindow extends rememberWindowPosition(
 				const item = main()?.item;
 				const ammo = actor.items.get(event.currentTarget.value);
 				item?.update({ system: { selectedAmmoId: ammo?.id ?? null } })?.catch?.(warn);
+			});
+		});
+
+		// Custom Actions: weapon picker (session), MAP buttons / image = run the action.
+		root.querySelectorAll("[data-ph-custom]").forEach((row) => {
+			const actor = game.actors.get(row.closest("[data-actor-id]")?.dataset.actorId);
+			const defId = row.dataset.phCustom;
+			if (!actor) return;
+			const warn = (error) => console.warn(`${Manager.id} | party-hub custom action failed`, error);
+			row.querySelectorAll("[data-ph-custom-variant]").forEach((el) =>
+				el.addEventListener("click", () => {
+					if (el.matches("button") && el.disabled) return;
+					PartyHubTool._useCustomAction(actor, defId, el.dataset.phCustomVariant).catch(warn);
+				})
+			);
+			row.querySelector("select[data-ph-custom-weapon]")?.addEventListener("change", (event) => {
+				PartyHubTool._customWeapons[`${actor.id}:${defId}`] = event.currentTarget.value;
+				PartyHubTool._render();
+			});
+			row.querySelector("[data-ph-custom-toggle]")?.addEventListener("click", () => {
+				const def = CUSTOM_ACTIONS.find((d) => d.id === defId);
+				if (def) PartyHubTool._setCustomUsed(actor, def, !row.classList.contains("ph-used"))?.catch?.(warn);
 			});
 		});
 

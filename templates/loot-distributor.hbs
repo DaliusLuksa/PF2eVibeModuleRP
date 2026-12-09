@@ -36,7 +36,8 @@
             <span class="ld-col-coin">{{localize "PF2E.CurrencyAbbreviations.gp"}}</span>
             <span class="ld-col-coin">{{localize "PF2E.CurrencyAbbreviations.sp"}}</span>
             <span class="ld-col-coin">{{localize "PF2E.CurrencyAbbreviations.cp"}}</span>
-            <span class="ld-col-total"></span>
+            <span class="ld-col-pct" data-tooltip="{{localize "pf2e-vibemodulerp.lootDistributor.window.pctHint"}}">%</span>
+            <span class="ld-col-total">{{localize "pf2e-vibemodulerp.lootDistributor.window.rowTotal"}}</span>
             <span class="ld-col-remove"></span>
         </div>
         {{/if}}
@@ -57,6 +58,11 @@
                 <input class="ld-col-coin" type="number" data-field="gp" min="0" step="1" value="{{gp}}" />
                 <input class="ld-col-coin" type="number" data-field="sp" min="0" step="1" value="{{sp}}" />
                 <input class="ld-col-coin" type="number" data-field="cp" min="0" step="1" value="{{cp}}" />
+                {{#if priced}}
+                <input class="ld-col-pct" type="number" data-field="pct" min="{{pctMin}}" max="{{pctMax}}" step="1" value="{{pct}}" />
+                {{else}}
+                <input class="ld-col-pct" type="text" value="—" disabled data-tooltip="{{localize "pf2e-vibemodulerp.lootDistributor.window.pctNoPrice"}}" />
+                {{/if}}
                 <span class="ld-col-total ld-row-total">{{rowTotal}}</span>
                 {{else}}
                 <span class="ld-filler"></span>
@@ -71,6 +77,7 @@
         {{#if noItems}}
         <p class="ld-hint">{{localize "pf2e-vibemodulerp.lootDistributor.window.noItems"}}</p>
         {{else}}
+        <p class="ld-hint">{{localize "pf2e-vibemodulerp.lootDistributor.window.dropHint"}}</p>
         <button type="button" class="ld-add" data-action="addRow">
             <i class="fa-solid fa-plus"></i> {{localize "pf2e-vibemodulerp.lootDistributor.window.addItem"}}
         </button>

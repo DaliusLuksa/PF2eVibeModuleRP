@@ -893,7 +893,7 @@ export class JobBoardTool {
 	/**
 	 * Slow up/down auto-scroll for note text that doesn't fit (Party Hub IWR pattern):
 	 * pause → glide down → pause → glide up. Paused while the note is hovered (wheel
-	 * scrolls manually then). Popout-safe rAF; stops once the element is gone.
+	 * scrolls manually then). Detached-window-safe rAF; stops once the element is gone.
 	 */
 	static _autoScroll(el, key, hoverTarget = el) {
 		const SPEED = 12; // px per second

@@ -1,4 +1,5 @@
 import { Manager } from "../core/manager.js";
+import { BestiaryFixesTool } from "./bestiary-fixes.js";
 
 const MODULE_ROOT = "modules/pf2e-vibemodulerp";
 const BT_ID = "pf2e-bestiary-tracking";
@@ -234,7 +235,7 @@ export class RecallKnowledgeTool {
 	/*  Entry point (player)                        */
 	/* -------------------------------------------- */
 
-	static execute() {
+	static async execute() {
 		if (!Manager.isEnabled(this.id)) {
 			ui.notifications.warn(this._t("notify.disabled"));
 			return null;
@@ -258,7 +259,7 @@ export class RecallKnowledgeTool {
 			ui.notifications.warn(this._t("notify.notCreature"));
 			return null;
 		}
-		const page = this.findPage(token);
+		const page = this.findPage(token) ?? (await this._autoAdd(token));
 		if (!page) {
 			ui.notifications.warn(this._t("notify.notInBestiary"));
 			return null;
@@ -284,13 +285,13 @@ export class RecallKnowledgeTool {
 	 * the Exploit Vulnerability roll (`evMessageId`) instead of a new check.
 	 * Called from the Exploit Vulnerability window (ExploitVulnBestiaryTool).
 	 */
-	static openDiverseLore({ character, targetToken, evMessageId }) {
+	static async openDiverseLore({ character, targetToken, evMessageId }) {
 		if (!Manager.isEnabled(this.id)) {
 			ui.notifications.warn(this._t("notify.disabled"));
 			return null;
 		}
 		const tokenDoc = targetToken?.document ?? targetToken;
-		const page = this.findPage(targetToken);
+		const page = this.findPage(targetToken) ?? (await this._autoAdd(targetToken));
 		if (!character || !tokenDoc?.uuid || !page) {
 			ui.notifications.warn(this._t("notify.notInBestiary"));
 			return null;
@@ -350,6 +351,17 @@ export class RecallKnowledgeTool {
 		});
 		if (!page || page.system.hidden) return null;
 		return page;
+	}
+
+	/** No entry yet: Bestiary fixes adds the creature silently (via the GM); then the visible page, if any. */
+	static async _autoAdd(token) {
+		try {
+			const added = await BestiaryFixesTool.ensureEntry(token);
+			return added ? this.findPage(token) : null;
+		} catch (error) {
+			console.error(`${Manager.id} | recall-knowledge auto-add failed`, error);
+			return null;
+		}
 	}
 
 	static _isBestiaryPage(page) {

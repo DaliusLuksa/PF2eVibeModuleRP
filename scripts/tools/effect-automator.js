@@ -11,6 +11,16 @@ const GM_RESPONSE_TIMEOUT_MS = 20000;
 const SUSTAIN_HOOK = `${Manager.id}.sustainSpell`;
 /** Head start for pf2e's own expired-effect removal before our fallback cleanup. */
 const EXPIRE_DELAY_MS = 1500;
+/** Longest wait for a Dice So Nice animation before moving on. */
+const DICE_TIMEOUT_MS = 8000;
+
+/** Damage multiplier per save outcome (basic save, Player Core p.404). */
+const DAMAGE_MULTIPLIERS = {
+	criticalSuccess: 0,
+	success: 0.5,
+	failure: 1,
+	criticalFailure: 2
+};
 
 /** Trigger keys in display order with their label keys. */
 const TRIGGERS = {
@@ -18,6 +28,7 @@ const TRIGGERS = {
 	turnEnd: "effectAutomator.triggerTurnEnd",
 	damage: "effectAutomator.triggerDamage",
 	onApplied: "effectAutomator.triggerOnApplied",
+	markerApplied: "effectAutomator.triggerMarkerApplied",
 	areaPlaced: "effectAutomator.triggerAreaPlaced",
 	sustained: "effectAutomator.triggerSustained"
 };
@@ -78,6 +89,9 @@ export class EffectAutomatorTool {
 	static ready() {
 		game.socket.on(SOCKET_EVENT, this._onSocketMessage.bind(this));
 		this._loadRules();
+		// Every client: a player dropping a "markerApplied" marker on a creature
+		// they don't own (an enemy) is handed to a GM instead of failing.
+		Hooks.on("preCreateItem", this._onPreCreateItem.bind(this));
 		// GMs drive the engine: turn start/end are GM-side, and damage-taken
 		// messages are processed by the GM so it can roll/apply for any actor.
 		// On Applied runs GM-side via createItem (new item on actor).
@@ -145,8 +159,16 @@ export class EffectAutomatorTool {
 		rule.removeOnTrigger ??= false;
 		// Remove this rule's earlier results (same caster) before applying new ones.
 		rule.replacePrevious ??= false;
-		// Remove this rule's results at the start of the caster's next turn.
+		// Remove this rule's results at the start of the caster's next turn:
+		// `true` = every result, an array of uuids = only results of those items.
 		rule.expireAtCasterTurn ??= false;
+		// Optional group options (see _runGroup): `aura` {slug, radius} also rolls
+		// for the caster's enemies around the marker bearer, `damage` {variant}
+		// rolls the origin spell's damage once and applies it by save outcome,
+		// `incapacitation` forces the trait onto the save, `immunity`
+		// {effect, blocks: [uuids]} skips the blocked results while the creature
+		// carries the immunity effect.
+		rule.incapacitation ??= false;
 		rule.outcomes ??= { criticalSuccess: [], success: [], failure: [], criticalFailure: [] };
 		for ( const key of Object.keys(OUTCOME_LABELS) ) rule.outcomes[key] ??= [];
 	}
@@ -229,8 +251,19 @@ export class EffectAutomatorTool {
 		const out = [];
 		const casterUuid = combatant?.actor?.uuid ?? null;
 		if ( !casterUuid ) return out;
-		const ruleIds = new Set(this._rules.filter((r) => r.expireAtCasterTurn).map((r) => r.id));
+		// rule id -> true (every result) or the list of result uuids that expire
+		const ruleIds = new Map();
+		for ( const r of this._rules ) {
+			if ( Array.isArray(r.expireAtCasterTurn) ) {
+				if ( r.expireAtCasterTurn.length ) ruleIds.set(r.id, r.expireAtCasterTurn);
+			} else if ( r.expireAtCasterTurn ) ruleIds.set(r.id, true);
+		}
 		if ( !ruleIds.size ) return out;
+		const expires = (item) => {
+			const which = ruleIds.get(item.getFlag?.(Manager.id, "automatorRule"));
+			if ( !which ) return false;
+			return which === true || which.some((uuid) => this._matchesSource(item, uuid));
+		};
 		const scene = encounter?.scene ?? canvas.scene ?? null;
 		const seen = new Set();
 		for ( const token of scene?.tokens ?? [] ) {
@@ -238,7 +271,7 @@ export class EffectAutomatorTool {
 			if ( !actor || seen.has(actor.uuid) ) continue;
 			seen.add(actor.uuid);
 			const ids = actor.items.filter((item) =>
-				ruleIds.has(item.getFlag?.(Manager.id, "automatorRule"))
+				expires(item)
 				&& item.system?.context?.origin?.actor === casterUuid
 			).map((item) => item.id);
 			if ( ids.length ) out.push({ actor, ids });
@@ -294,7 +327,7 @@ export class EffectAutomatorTool {
 			}
 			for ( const { actor, marker } of targets.values() ) {
 				console.debug(`${Manager.id} | effect-automator: "sustained" fired for ${actor.name}`);
-				await this._rollFor(actor, rule, marker);
+				await this._runRule(actor, rule, marker);
 			}
 		}
 	}
@@ -331,12 +364,44 @@ export class EffectAutomatorTool {
 		if ( !this._isResponsible(userId) ) return;
 		const placed = !!item.getFlag?.(Manager.id, "areaPlaced");
 		for ( const rule of this._rules ) {
-			const fires = this._hasTrigger(rule, "onApplied") || (placed && this._hasTrigger(rule, "areaPlaced"));
+			const fires = this._hasTrigger(rule, "onApplied")
+				|| this._hasTrigger(rule, "markerApplied")
+				|| (placed && this._hasTrigger(rule, "areaPlaced"));
 			if ( !fires ) continue;
 			if ( !this._matchesSource(item, rule.effectUuid) ) continue;
-			console.debug(`${Manager.id} | effect-automator: "${placed ? "areaPlaced" : "onApplied"}" fired for ${actor.name} (${item.name})`);
-			await this._rollFor(actor, rule, item);
+			console.log(`${Manager.id} | effect-automator: rule ${rule.id} fired for ${actor.name} (${item.name})`);
+			await this._runRule(actor, rule, item);
 			// one rule per source effect; avoid double firing if duplicate UUIDs
+		}
+	}
+
+	/**
+	 * Client side (every user): a player can't create items on actors they
+	 * don't own, so a "markerApplied" marker dropped on an enemy is cancelled
+	 * here and the exact pending data is created by a GM instead (whose
+	 * createItem then fires the rule).
+	 */
+	static _onPreCreateItem(item, data, options, userId) {
+		try {
+			if ( userId !== game.user.id || game.user.isGM ) return true;
+			if ( item?.type !== "effect" ) return true;
+			const actor = item.parent;
+			if ( !actor || actor.documentName !== "Actor" ) return true;
+			if ( actor.testUserPermission(game.user, "OWNER") ) return true;
+			const routed = this._rules.some((rule) =>
+				this._hasTrigger(rule, "markerApplied") && this._matchesSource(item, rule.effectUuid)
+			);
+			if ( !routed ) return true;
+			const source = item.toObject();
+			delete source._id;
+			this._requestGmApply(actor.uuid, source).then((result) => {
+				if ( result?.noGm ) ui.notifications.warn(Manager.localize("effectAutomator.noGmMarker", { name: actor.name }));
+				else if ( !result?.applied ) ui.notifications.warn(Manager.localize("effectAutomator.markerFailed", { name: actor.name }));
+			});
+			return false;
+		} catch (error) {
+			console.error(`${Manager.id} | effect-automator preCreateItem failed`, error);
+			return true;
 		}
 	}
 
@@ -386,21 +451,33 @@ export class EffectAutomatorTool {
 	/*  Rolling                                     */
 	/* -------------------------------------------- */
 
-	static async _rollFor(actor, rule, triggerItem = null) {
+	/** Single-creature rules roll as before; rules with an aura or damage run as a group. */
+	static async _runRule(actor, rule, triggerItem = null) {
+		if ( rule.aura || rule.damage ) return this._runGroup(actor, rule, triggerItem);
+		return this._rollFor(actor, rule, triggerItem);
+	}
+
+	/**
+	 * `opts.collect`: don't apply outcomes, return `{outcome, message}` instead.
+	 * `opts.dc` / `opts.incapItem` skip their lookups (group runs resolve them once).
+	 */
+	static async _rollFor(actor, rule, triggerItem = null, opts = {}) {
 		const saveType = rule.roll?.type ?? "reflex";
 		const statistic = actor.saves?.[saveType] ?? actor.getStatistic?.(saveType);
 		if ( !statistic ) {
 			console.warn(`${Manager.id} | actor ${actor.name} has no ${saveType} save`);
-			return;
+			return null;
 		}
-		let dc = null;
-		if ( rule.roll?.useCasterDC ) {
+		let dc = opts.dc ?? null;
+		if ( dc != null ) {
+			// resolved by the caller
+		} else if ( rule.roll?.useCasterDC ) {
 			dc = await this._resolveCasterDC(actor, rule, triggerItem);
 			if ( dc == null ) {
 				const msg = Manager.localize("effectAutomator.noCasterDC");
 				console.warn(`${Manager.id} | ${msg} (${actor.name})`);
 				ui.notifications.warn(msg);
-				return;
+				return null;
 			}
 		} else {
 			dc = Math.max(0, Number(rule.roll?.dc) || 0);
@@ -411,9 +488,12 @@ export class EffectAutomatorTool {
 		// card is then fully native and the callback outcome is already adjusted,
 		// so no message patching is needed at all.
 		let incapItem = null;
-		try {
-			incapItem = await this._resolveIncapItem(actor, rule, triggerItem);
-		} catch {}
+		if ( opts.incapItem !== undefined ) incapItem = opts.incapItem;
+		else {
+			try {
+				incapItem = await this._resolveIncapItem(actor, rule, triggerItem);
+			} catch {}
+		}
 		// Explainer notes, rendered by the system inside the card (bard-helper
 		// pattern: notes with outcome selectors). Only attached when the bump
 		// will actually apply (same condition the system uses), so the text
@@ -437,12 +517,17 @@ export class EffectAutomatorTool {
 		const incapParams = incapItem
 			? { item: incapItem, extraRollOptions: ["incapacitation"], traits: ["incapacitation"], ...(incapNotes.length ? { extraRollNotes: incapNotes } : {}) }
 			: {};
+		let result = null;
 		try {
 			await statistic.roll({
 				dc: { value: dc },
 				skipDialog: true,
 				...incapParams,
 				callback: async (roll, outcome, message) => {
+					if ( opts.collect ) {
+						result = { outcome: outcome ?? null, message: message ?? null };
+						return;
+					}
 					this._applyOutcome(actor, rule, outcome, triggerItem).catch((error) =>
 						console.warn(`${Manager.id} | could not apply outcome for ${actor.name}`, error)
 					);
@@ -451,6 +536,253 @@ export class EffectAutomatorTool {
 		} catch (error) {
 			console.warn(`${Manager.id} | could not roll ${saveType} for ${actor.name}`, error);
 		}
+		return result;
+	}
+
+	/* -------------------------------------------- */
+	/*  Group runs (aura targets + spell damage)    */
+	/* -------------------------------------------- */
+
+	/**
+	 * Group run for a marker bearer (e.g. Cinder Swarm): the bearer plus, with
+	 * `rule.aura`, every enemy of the caster inside the bearer's aura. Order
+	 * (user rule): every save first, then the outcome effects, then ONE damage
+	 * roll applied to each creature by its save - damage last, so a creature
+	 * that dies from it never has anything else done to it. Nothing is hidden:
+	 * save cards, the damage card and the damage-taken cards all stay in chat.
+	 */
+	static async _runGroup(bearer, rule, marker) {
+		marker ??= bearer.items.find((item) => this._matchesSource(item, rule.effectUuid)) ?? null;
+		if ( !marker ) return;
+		const casterUuid = marker.system?.context?.origin?.actor ?? null;
+		const caster = casterUuid ? await foundry.utils.fromUuid(casterUuid).catch(() => null) : null;
+		if ( !caster ) {
+			ui.notifications.warn(Manager.localize("effectAutomator.noCaster", { name: marker.name }));
+			return;
+		}
+		const dc = rule.roll?.useCasterDC
+			? await this._resolveCasterDC(bearer, rule, marker)
+			: Math.max(0, Number(rule.roll?.dc) || 0);
+		if ( dc == null ) {
+			ui.notifications.warn(Manager.localize("effectAutomator.noCasterDC"));
+			return;
+		}
+		const spell = await this._originSpell(marker);
+		const castRank = this._markerRank(marker, spell);
+		const variant = this._spellVariant(spell, rule.damage?.variant ?? null, castRank);
+		let incapItem = null;
+		if ( rule.incapacitation && variant ) incapItem = variant;
+		else {
+			try {
+				incapItem = await this._resolveIncapItem(bearer, rule, marker);
+			} catch {}
+		}
+
+		const targets = this._groupTargets(bearer, rule, caster);
+		if ( !targets.length ) return;
+		console.log(`${Manager.id} | effect-automator: ${marker.name} - DC ${dc}, rank ${castRank ?? "?"}, targets: ${targets.map((t) => t.actor.name).join(", ")}`);
+
+		// Immunity is judged BEFORE this run, so the immunity a failure grants
+		// now never blocks its own result.
+		const immuneUuid = rule.immunity?.effect ?? null;
+		const blocked = new Set(rule.immunity?.blocks ?? []);
+		for ( const target of targets ) target.immune = !!immuneUuid && this._hasEffectCopy(target.actor, immuneUuid);
+
+		// 1) Saves
+		for ( const target of targets ) {
+			const result = await this._rollFor(target.actor, rule, marker, { collect: true, dc, incapItem });
+			target.outcome = result?.outcome ?? null;
+			await this._afterDice(result?.message);
+		}
+
+		// 2) Outcome effects
+		for ( const target of targets ) {
+			if ( !target.outcome ) continue;
+			const exclude = target.immune ? blocked : null;
+			try {
+				await this._applyOutcome(target.actor, rule, target.outcome, marker, { exclude });
+			} catch (error) {
+				console.warn(`${Manager.id} | could not apply outcome for ${target.actor.name}`, error);
+			}
+		}
+
+		// 3) Damage, last
+		if ( !rule.damage ) return;
+		const hurt = targets.filter((t) => (DAMAGE_MULTIPLIERS[t.outcome] ?? 0) > 0);
+		if ( !hurt.length ) return;
+		if ( !variant ) {
+			ui.notifications.warn(Manager.localize("effectAutomator.noSpell", { name: marker.name }));
+			return;
+		}
+		const rolled = await this._rollSpellDamage(variant);
+		if ( !rolled?.roll ) return;
+		await this._afterDice(rolled.message);
+		for ( const target of hurt ) {
+			try {
+				await this._applySpellDamage(target, rolled, variant, caster);
+			} catch (error) {
+				console.warn(`${Manager.id} | could not apply damage to ${target.actor.name}`, error);
+			}
+		}
+	}
+
+	/** The caster's spell behind a marker (its context origin item). */
+	static async _originSpell(marker) {
+		const uuid = marker.system?.context?.origin?.item ?? null;
+		if ( !uuid ) return null;
+		const doc = await foundry.utils.fromUuid(uuid).catch(() => null);
+		return doc?.isOfType?.("spell") ? doc : null;
+	}
+
+	/** Cast rank: our flag, else the effect level (chat-card drags set it to the cast rank). */
+	static _markerRank(marker, spell) {
+		for ( const raw of [marker.getFlag?.(Manager.id, "castRank"), marker.system?.level?.value, spell?.rank] ) {
+			const rank = Number(raw);
+			if ( Number.isInteger(rank) && rank > 0 ) return rank;
+		}
+		return null;
+	}
+
+	/**
+	 * Load the spell at the cast rank with the named variant overlay (matched
+	 * against overlay names like "Cinder Swarm (Fire Ants)"). Falls back to the
+	 * plain spell at that rank.
+	 */
+	static _spellVariant(spell, variantName, castRank) {
+		if ( !spell ) return null;
+		const overlays = Object.entries(spell._source?.system?.overlays ?? {});
+		const wanted = variantName ? String(variantName).toLowerCase() : null;
+		const match = wanted
+			? overlays.find(([, data]) => {
+				const name = String(data?.name ?? "").toLowerCase();
+				return name === wanted || name.includes(`(${wanted})`) || name.endsWith(wanted);
+			})
+			: null;
+		if ( wanted && !match ) console.warn(`${Manager.id} | ${spell.name} has no "${variantName}" variant`);
+		const options = {};
+		if ( castRank ) options.castRank = castRank;
+		if ( match ) options.overlayIds = [match[1]?._id ?? match[0]];
+		try {
+			return (Object.keys(options).length ? spell.loadVariant(options) : null) ?? spell;
+		} catch (error) {
+			console.warn(`${Manager.id} | could not load ${spell.name} variant`, error);
+			return spell;
+		}
+	}
+
+	/** Who the group run affects: the bearer and (with `rule.aura`) the caster's enemies in the aura. */
+	static _groupTargets(bearer, rule, caster) {
+		const out = [];
+		const downed = (actor) => AreaEffectsTool._isDowned?.(actor) ?? !!actor?.isDead;
+		const bearerToken = this._tokenOf(bearer);
+		if ( !downed(bearer) ) out.push({ actor: bearer, token: bearerToken });
+		if ( !rule.aura || !bearerToken ) return out;
+		const aura = rule.aura.slug ? bearerToken.auras?.get?.(rule.aura.slug) ?? null : null;
+		const radius = Number(rule.aura.radius) || 5;
+		const seen = new Set([bearer.uuid]);
+		for ( const tokenDoc of bearerToken.parent?.tokens ?? [] ) {
+			const actor = tokenDoc.actor;
+			if ( !actor || seen.has(actor.uuid) ) continue;
+			if ( tokenDoc.id === bearerToken.id ) continue;
+			if ( !actor.isOfType?.("creature") ) continue;
+			if ( downed(actor) ) continue;
+			if ( !actor.isEnemyOf?.(caster) ) continue;
+			let inside = false;
+			if ( aura?.containsToken ) inside = aura.containsToken(tokenDoc);
+			else if ( bearerToken.object && tokenDoc.object ) inside = bearerToken.object.distanceTo(tokenDoc.object) <= radius;
+			if ( !inside ) continue;
+			seen.add(actor.uuid);
+			out.push({ actor, token: tokenDoc });
+		}
+		return out;
+	}
+
+	/** The bearer's token: its own (unlinked) token, else one on the viewed scene, else any. */
+	static _tokenOf(actor) {
+		if ( actor.token ) return actor.token;
+		const tokens = actor.getActiveTokens?.(false, true) ?? [];
+		return tokens.find((t) => t.parent?.id === canvas?.scene?.id) ?? tokens[0] ?? null;
+	}
+
+	/**
+	 * Roll the spell's damage once with the system's own roll (native card,
+	 * dialogs hidden). The GM's own targets are hidden for that call so the
+	 * card isn't tied to whatever the GM happened to target.
+	 */
+	static async _rollSpellDamage(variant) {
+		const settings = game.user.flags?.pf2e?.settings;
+		const prevDamage = settings?.showDamageDialogs;
+		const event = new MouseEvent("click", { shiftKey: false, ctrlKey: false, metaKey: false, altKey: false });
+		const started = Date.now();
+		let pending;
+		try {
+			if ( settings ) settings.showDamageDialogs = false;
+			const hadOwn = Object.prototype.hasOwnProperty.call(game.user, "targets");
+			const realTargets = game.user.targets;
+			Object.defineProperty(game.user, "targets", { value: new Set(), configurable: true, writable: true });
+			try {
+				// rollDamage reads the targets synchronously before its first await.
+				pending = variant.rollDamage(event);
+			} finally {
+				delete game.user.targets;
+				if ( hadOwn ) Object.defineProperty(game.user, "targets", { value: realTargets, configurable: true, writable: true });
+			}
+			const roll = await pending;
+			if ( !roll ) return null;
+			const message = game.messages.contents.findLast((m) =>
+				m.flags?.pf2e?.context?.type === "damage-roll"
+				&& (m.timestamp ?? 0) >= started - 1000
+				&& m.flags?.pf2e?.origin?.uuid === variant.uuid
+			) ?? null;
+			return { roll: message?.rolls?.at(-1) ?? roll, message };
+		} catch (error) {
+			console.warn(`${Manager.id} | could not roll damage for ${variant.name}`, error);
+			return null;
+		} finally {
+			if ( settings && prevDamage !== undefined ) settings.showDamageDialogs = prevDamage;
+		}
+	}
+
+	/**
+	 * Apply the shared roll to one creature, scaled by its save (port of the
+	 * chat card's apply buttons, pf2e `applyDamageFromMessage`: the same
+	 * `alter(multiplier)` and roll options, so IWR and persistent damage
+	 * behave exactly like clicking Half / Full / Double on the card).
+	 */
+	static async _applySpellDamage(target, rolled, variant, caster) {
+		const multiplier = DAMAGE_MULTIPLIERS[target.outcome] ?? 0;
+		if ( multiplier <= 0 ) return;
+		const { roll, message } = rolled;
+		const damage = multiplier === 1 ? roll : roll.alter(multiplier, 0);
+		const context = message?.flags?.pf2e?.context ?? {};
+		const options = [...(context.options ?? [])];
+		const originOptions = options.filter((o) => o.startsWith("self:")).map((o) => o.replace(/^self\b/, "origin"));
+		const actor = target.actor;
+		const rollOptions = new Set([
+			...options.filter((o) => !/^(?:self|target)(?::|$)/.test(o)),
+			...originOptions,
+			...actor.getSelfRollOptions()
+		]);
+		if ( actor.alliance && caster?.alliance ) rollOptions.add(`origin:${actor.alliance === caster.alliance ? "ally" : "enemy"}`);
+		const result = actor.applyDamage({
+			damage,
+			token: target.token,
+			item: message?.item ?? variant,
+			skipIWR: false,
+			rollOptions,
+			outcome: context.outcome ?? null
+		});
+		await result;
+	}
+
+	/** Wait for a Dice So Nice animation on a message (bounded). */
+	static async _afterDice(message) {
+		const dsn = game.dice3d;
+		if ( !message?.id || typeof dsn?.waitFor3DAnimationByMessageID !== "function" ) return;
+		await Promise.race([
+			dsn.waitFor3DAnimationByMessageID(message.id).catch(() => null),
+			new Promise((resolve) => setTimeout(resolve, DICE_TIMEOUT_MS))
+		]);
 	}
 
 	/**
@@ -561,8 +893,9 @@ export class EffectAutomatorTool {
 	}
 
 	/** Apply the configured effect items for a degree-of-success outcome. */
-	static async _applyOutcome(actor, rule, outcome, triggerItem = null) {
-		const effects = rule.outcomes?.[outcome] ?? [];
+	static async _applyOutcome(actor, rule, outcome, triggerItem = null, opts = {}) {
+		const exclude = opts.exclude ?? null;
+		const effects = (rule.outcomes?.[outcome] ?? []).filter((uuid) => !exclude?.has(uuid));
 		// Resolve origin from the triggering marker (for sustain reminder + caster tracking)
 		let originActorUuid = null;
 		let originItemUuid = null;

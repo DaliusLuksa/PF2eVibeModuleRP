@@ -14,12 +14,17 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   /* Shared row tracks for the two columns' fixed parts (header, divider,
-     status row, divider, defense, divider, IWR, divider, tabs) + the
-     scrolling sections. Each column is a subgrid over these rows, so every
-     section is as tall as the taller side's and both sides line up. */
+     status row, divider, defense (incl. saves), divider, IWR, divider, tabs)
+     + the scrolling sections. Each column is a subgrid over these rows, so
+     every section is as tall as the taller side's and both sides line up. */
   grid-template-rows: repeat(9, auto) minmax(0, 1fr);
   column-gap: 0.75rem;
   row-gap: 0;
+}
+
+/* Only one character assigned: that column fills the whole window. */
+.vibe-party-hub .ph-columns.ph-single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Every column spans all rows (panel / empty columns just fill them). */
@@ -34,6 +39,28 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: subgrid;
   row-gap: 0;
+}
+
+/* IWR box hidden ("hide empty IWR" setting): this column has 7 children,
+   the last (tabs + list) spans the IWR, divider, tabs and list rows, so the
+   tabs move up on this side instead of leaving a gap. */
+.vibe-party-hub .ph-column.ph-grid > .ph-tail {
+  grid-row: 7 / -1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* "Minimized IWRs": the tail (IWR lines if any + divider + tabs + list)
+   starts right under the defense box (row 6), so the lines are only as tall
+   as their own content — no shared row stretches them to match the other
+   character, and a side without lines has no gap. */
+.vibe-party-hub .ph-column.ph-grid > .ph-tail.ph-tail-mini {
+  grid-row: 6 / -1;
+}
+
+.vibe-party-hub .ph-tail-mini > .ph-iwr-lines {
+  flex: none;
 }
 
 .vibe-party-hub .ph-column {
@@ -289,6 +316,80 @@
   padding-right: 0.15rem;
 }
 
+/* Closed tab area (active tab clicked again): empty, takes no space of its own */
+.vibe-party-hub .ph-sections.ph-collapsed {
+  overflow: hidden;
+  padding: 0;
+}
+
+/* Inventory: fixed head (divider, trade, coins, Bulk) + scrolling item list */
+.vibe-party-hub .ph-sections.ph-split {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-right: 0;
+}
+
+/* Actions / Spells split (Spells sub-tabs, "lock toggles in place"):
+   fixed head + scrolling rest, same as the Inventory head. */
+.vibe-party-hub .ph-tab-head {
+  flex: none;
+  padding-right: 0.15rem;
+}
+
+.vibe-party-hub .ph-tab-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.vibe-party-hub .ph-inv-head {
+  flex: none;
+  padding-right: 0.15rem;
+}
+
+.vibe-party-hub .ph-inv-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+/* Inventory search box (top of the fixed head) */
+.vibe-party-hub .ph-inv-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 0.3rem;
+}
+
+.vibe-party-hub .ph-inv-search > i {
+  position: absolute;
+  left: 0.45rem;
+  font-size: var(--font-size-11);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.vibe-party-hub .ph-inv-search input {
+  flex: 1;
+  min-width: 0;
+  height: 1.6rem;
+  padding-left: 1.6rem;
+  font-size: var(--font-size-12);
+}
+
+/* Closed containers: contents hidden, but shown while a search is active */
+.vibe-party-hub .ph-inv-scroll:not(.ph-searching) .ph-inv-contents.ph-collapsed {
+  display: none;
+}
+
+/* Rows / sections hidden by the search filter */
+.vibe-party-hub .ph-inv-filtered {
+  display: none !important;
+}
+
 /* Section list (Compendium-Browser row recipe) */
 .vibe-party-hub .ph-actions {
   list-style: none;
@@ -515,6 +616,39 @@
   max-width: 100%;
 }
 
+/* Custom Actions (e.g. Slam Dunk): name + cost glyph + used toggle on one line */
+.vibe-party-hub .ph-custom-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+/* Name only as wide as its text, so the cost glyph sits right after it */
+.vibe-party-hub .ph-custom-head .ph-action-name {
+  flex: 0 1 auto;
+  font-weight: bold;
+}
+
+/* The cost glyph sits on the window, not a dark button: black on light theme */
+.vibe-party-hub.themed.theme-light .ph-custom-glyph {
+  filter: none;
+}
+
+.vibe-party-hub .ph-custom-head .ph-toggle {
+  margin-left: auto;
+}
+
+.vibe-party-hub .ph-custom-glyph {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+.vibe-party-hub .ph-custom-weapon {
+  align-self: flex-start;
+}
+
 .vibe-party-hub .ph-hands {
   font-size: var(--font-size-11);
   font-style: italic;
@@ -645,6 +779,60 @@
 .vibe-party-hub .ph-rank[data-rank="3"] { background: var(--color-proficiency-master, #664400); }
 .vibe-party-hub .ph-rank[data-rank="4"] { background: var(--color-proficiency-legendary, #5e0000); }
 
+/* Saving throws (sheet sidebar's ul.saves), inside the defense box.
+   "stacked" (no shield): three columns beside the AC, each name → rank pill →
+   d20 + modifier from top to bottom. "inline" (shield shown): one line under
+   the whole box, each save as name, rank pill, d20 + modifier in a row. */
+.vibe-party-hub .ph-saves {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.vibe-party-hub .ph-save {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.vibe-party-hub .ph-save .ph-sidebar-label {
+  font-size: var(--font-size-11);
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-save .ph-rank {
+  margin-left: 0;
+}
+
+.vibe-party-hub .ph-save-roll {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.vibe-party-hub .ph-saves-stacked {
+  flex: 1;
+  justify-content: space-around;
+  gap: 0.4rem;
+}
+
+.vibe-party-hub .ph-saves-stacked .ph-save {
+  flex-direction: column;
+}
+
+.vibe-party-hub .ph-saves-inline {
+  grid-column: 1 / -1;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  padding-top: 0.3rem;
+}
+
+.vibe-party-hub .ph-saves-inline .ph-save {
+  gap: 0.3rem;
+}
+
 .vibe-party-hub .ph-senses {
   list-style: none;
   display: flex;
@@ -684,8 +872,10 @@
   min-width: 0;
 }
 
+/* No shield: the AC stays on the left (same place as with a shield) and the
+   saves fill the shield info's space. */
 .vibe-party-hub .ph-armor.ph-no-shield {
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .vibe-party-hub .ph-ac {
@@ -886,6 +1076,15 @@
   padding: 0.5rem 0.75rem 0.75rem;
   border: 1px solid #bbb;
   border-radius: 5px;
+}
+
+/* A setting row this user can't change (e.g. auto initiative for the GM) */
+.vibe-party-hub .ph-settings-group .form-group.ph-disabled {
+  opacity: 0.5;
+}
+
+.vibe-party-hub .ph-settings-group .form-group.ph-disabled input {
+  cursor: not-allowed;
 }
 
 .vibe-party-hub .ph-settings-group legend {
@@ -1137,15 +1336,10 @@
   font-size: var(--font-size-12);
 }
 
-/* Request Trade: its own row above the coins, left-aligned (user rule) */
-.vibe-party-hub .ph-inv-trade-row {
-  display: flex;
-  justify-content: flex-start;
-  margin-bottom: 0.25rem;
-}
-
+/* Request Trade: right end of the coins line (user rule) */
 .vibe-party-hub .ph-trade-btn {
   flex: none;
+  margin-left: auto;
   width: auto;
   height: 1.6rem;
   padding: 0 0.6rem;
@@ -1179,27 +1373,104 @@
 }
 
 /* Per-column tab buttons (Actions | Inventory) — header above stays fixed */
+/* Tab buttons always fit the column: they share the width and shrink
+   (size container), first smaller text, then icons only (name in the
+   tooltip) — never spilling out of a narrow window. */
 .vibe-party-hub .ph-tabs {
   flex: none;
   display: flex;
   gap: 0.35rem;
   margin-top: 0.5rem;
+  container-type: inline-size;
+  min-width: 0;
 }
 
 .vibe-party-hub .ph-tab {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   width: auto;
   height: 1.7rem;
   line-height: 1;
   padding: 0 0.5rem;
   font-size: var(--font-size-12);
   opacity: 0.75;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-tab > i {
+  flex: none;
+  margin: 0;
+}
+
+.vibe-party-hub .ph-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (max-width: 26rem) {
+  .vibe-party-hub .ph-tab {
+    padding: 0 0.25rem;
+    gap: 0.2rem;
+    font-size: var(--font-size-11);
+  }
+}
+
+@container (max-width: 19rem) {
+  .vibe-party-hub .ph-tab-label {
+    display: none;
+  }
 }
 
 .vibe-party-hub .ph-tab.active {
   opacity: 1;
   border-color: var(--color-warm-1, #ff6400);
   box-shadow: 0 0 4px var(--color-warm-1, #ff6400);
+}
+
+/* One grid child for the main tab buttons + the Spells sub-tabs: both stay
+   fixed above the scrolling list (the subgrid row grows with it). */
+.vibe-party-hub .ph-tabbar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Spells sub-tabs (Known Spells | Rituals | Activations): smaller, flatter
+   buttons under the main row, same shrink-to-fit behavior. */
+.vibe-party-hub .ph-subtabs {
+  display: flex;
+  gap: 0.3rem;
+  margin-top: 0.3rem;
+  min-width: 0;
+}
+
+.vibe-party-hub .ph-subtab {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+  height: 1.35rem;
+  line-height: 1;
+  padding: 0 0.35rem;
+  font-size: var(--font-size-11);
+  opacity: 0.7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.vibe-party-hub .ph-subtab.active {
+  opacity: 1;
+  border-color: var(--color-warm-1, #ff6400);
+  box-shadow: 0 0 3px var(--color-warm-1, #ff6400);
 }
 
 /* Inventory tab — port of the sheet's inventory (item-line.hbs) */
@@ -1322,7 +1593,7 @@
 /* Room for invest gem + carry icon + Use button + trash can */
 .vibe-party-hub .ph-inv-controls {
   flex: none;
-  width: 6rem;
+  width: 7rem; /* Use + gem + carry + repair + trash */
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
@@ -1373,7 +1644,7 @@
   text-shadow: 0 0 6px var(--color-shadow-primary, #ff6400);
 }
 
-.vibe-party-hub .ph-inv-ctl:not([data-ph-carry]):not([data-ph-invest]):not([data-ph-qty]):not([data-ph-container]):not([data-ph-inv-delete]) {
+.vibe-party-hub .ph-inv-ctl:not([data-ph-carry]):not([data-ph-invest]):not([data-ph-qty]):not([data-ph-container]):not([data-ph-inv-delete]):not([data-ph-inv-repair]) {
   cursor: default;
 }
 
@@ -1438,6 +1709,19 @@
 /* Spells tab — port of the sheet's spellcasting tab (reuses the inventory row styles) */
 .vibe-party-hub .ph-spell-entry {
   margin-bottom: 0.6rem;
+}
+
+/* Activations: "Scrolls" / "Wands" section title above its stats line. */
+.vibe-party-hub .ph-activation-title {
+  margin: 0.2rem 0 0.15rem;
+  font-family: var(--serif, serif);
+  font-size: var(--font-size-16);
+  font-weight: bold;
+  border-bottom: 1px solid rgba(91, 11, 12, 0.6);
+}
+
+.vibe-party-hub .ph-activation-section + .ph-activation-section {
+  margin-top: 0.8rem;
 }
 
 .vibe-party-hub .ph-spell-entry-head {
@@ -1715,6 +1999,14 @@
 
 /* Same tag shape as the senses; colour per IWR kind. */
 .vibe-party-hub .ph-iwr-tag {
+  /* Fixed height + no stretching: every tag is the same size (Aniki's
+     "Poison 3" resistance tag came out taller than the others) */
+  box-sizing: border-box;
+  display: block;
+  flex: none;
+  align-self: flex-start;
+  height: calc(0.75rem + 2px);
+  margin: 0;
   padding: 0 0.2rem;
   border: 1px solid rgba(0, 0, 0, 0.5);
   border-radius: 2px;
@@ -1731,12 +2023,62 @@
   text-overflow: ellipsis;
 }
 
-.vibe-party-hub .ph-iwr-group[data-iwr="weaknesses"] .ph-iwr-tag {
+.vibe-party-hub .ph-iwr-group[data-iwr="weaknesses"] .ph-iwr-tag,
+.vibe-party-hub .ph-iwr-line[data-iwr="weaknesses"] .ph-iwr-tag {
   background: var(--color-bg-trait, #5e0000);
 }
 
-.vibe-party-hub .ph-iwr-group[data-iwr="resistances"] .ph-iwr-tag {
+.vibe-party-hub .ph-iwr-group[data-iwr="resistances"] .ph-iwr-tag,
+.vibe-party-hub .ph-iwr-line[data-iwr="resistances"] .ph-iwr-tag {
   background: #1e5a2c;
+}
+
+/* "Minimized IWRs": full-width lines at the bottom of the defense box,
+   label on the left, tags side by side in ONE line (scrolls sideways). */
+.vibe-party-hub .ph-iwr-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid rgba(128, 128, 128, 0.35);
+  min-width: 0;
+}
+
+.vibe-party-hub .ph-iwr-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.vibe-party-hub .ph-iwr-line > .ph-sidebar-label {
+  flex: none;
+  width: 5.5rem;
+}
+
+.vibe-party-hub .ph-iwr-line-tags {
+  list-style: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.vibe-party-hub .ph-iwr-line-tags::-webkit-scrollbar {
+  display: none;
+}
+
+/* Whole tags in a line (no ellipsis), the line itself scrolls */
+.vibe-party-hub .ph-iwr-line-tags .ph-iwr-tag {
+  flex: none;
+  max-width: none;
+  overflow: visible;
 }
 
 .vibe-party-hub .ph-iwr-none {
@@ -2038,4 +2380,137 @@
 
 .vibe-party-hub .ph-prof-secondary .ph-prof-row {
   opacity: 0.75;
+}
+
+/* Skills tab: Attribute Modifiers — 2 columns × 3 (column-major, so the left
+   column is Str/Dex/Con and the right Int/Wis/Cha, like reading the sheet). */
+.vibe-party-hub .ph-inv-list.ph-attr-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  column-gap: 0.5rem;
+  /* Breathing room under the header's underline (compact rows sat on it). */
+  margin-top: 0.3rem;
+}
+
+/* Zebra by visual row (items 1+4, 3+6) instead of by index. */
+/* Compact rows (user rule): no 1.9rem inventory-row height, small padding. */
+.vibe-party-hub .ph-inv-list.ph-attr-list > .ph-inv-item > .ph-inv-line {
+  background: none;
+  min-height: 0;
+  padding: 0.05rem 0.25rem;
+  gap: 0.3rem;
+  line-height: 1.2;
+}
+
+.vibe-party-hub .ph-attr-list .ph-roll-icon {
+  font-size: var(--font-size-12);
+}
+
+.vibe-party-hub .ph-inv-list.ph-attr-list > .ph-inv-item:is(:nth-child(1), :nth-child(3), :nth-child(4), :nth-child(6)) > .ph-inv-line {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.vibe-party-hub .ph-inv-list.ph-attr-list > .ph-inv-item > .ph-inv-line:hover {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.vibe-party-hub .ph-attr-list a.ph-prof-mod {
+  cursor: pointer;
+}
+
+.vibe-party-hub .ph-attr-key {
+  flex: none;
+  font-size: var(--font-size-10);
+  opacity: 0.8;
+}
+
+.vibe-party-hub .ph-attr-abbr {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--font-size-10);
+  font-weight: bold;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
+/* Feats tab (the sheet's Feats tab; reuses the inventory row + skills header styles) */
+.vibe-party-hub .ph-feat-group {
+  margin-bottom: 0.3rem;
+}
+
+.vibe-party-hub .ph-feat-limit {
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.vibe-party-hub .ph-feat-limit input {
+  width: 2.4rem;
+  height: 1.2rem;
+  padding: 0 0.2rem;
+  font-size: var(--font-size-11);
+  text-align: center;
+}
+
+/* Slot label (level 1, 2, 5 ... like the sheet's feat-slot-title) */
+.vibe-party-hub .ph-feat-level {
+  flex: none;
+  width: 1.4rem;
+  text-align: center;
+  font-size: var(--font-size-11);
+  font-weight: bold;
+  opacity: 0.8;
+}
+
+.vibe-party-hub .ph-feat-row .ph-inv-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vibe-party-hub .ph-feat-row [data-ph-feat-drag] {
+  cursor: grab;
+}
+
+.vibe-party-hub .ph-feat-placeholder {
+  font-style: italic;
+  opacity: 0.6;
+  cursor: default;
+}
+
+.vibe-party-hub .ph-feat-controls {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.vibe-party-hub .ph-feat-ctl {
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.vibe-party-hub .ph-feat-ctl:hover {
+  opacity: 1;
+  text-shadow: 0 0 6px var(--color-shadow-primary, #ff6400);
+}
+
+/* Feats granted by a feat: indented under it, like the sheet's nested-items */
+.vibe-party-hub .ph-feat-children {
+  margin-left: 1.6rem;
+  padding-left: 0.3rem;
+  border-left: 1px solid rgba(91, 11, 12, 0.6);
+}
+
+/* Slot / section under the cursor while a feat is dragged over the tab */
+.vibe-party-hub .ph-feat-row.ph-drop-target > .ph-inv-line,
+.vibe-party-hub .ph-feat-group.ph-drop-target > .ph-prof-head {
+  background: rgba(23, 31, 105, 0.25);
+  outline: 1px dashed var(--color-pf-secondary, #171f69);
+  outline-offset: -1px;
 }

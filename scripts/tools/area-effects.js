@@ -969,6 +969,47 @@ export class AreaEffectsTool {
 		this._renderWindow();
 	}
 
+	/**
+	 * Move an already placed area: the user places a copy of its shape like a
+	 * normal template, then the SAME region gets the new shape. Region, behavior
+	 * and flags are kept, so duration, Sustain tracking and the original
+	 * placement stay as they were; core fires tokenExit/tokenEnter for the
+	 * tokens the area leaves/now covers.
+	 */
+	static async moveRegion(region) {
+		if (!region || !canvas.ready) return;
+		if (!this._canManage(region)) {
+			ui.notifications.warn(Manager.localize("areaEffects.notifyNotOwner"));
+			return;
+		}
+		const data = {
+			name: region.name,
+			color: region.color?.toString?.() ?? game.user.color?.toString() ?? "#000000",
+			shapes: region.shapes.map((shape) => shape.toObject()),
+			highlightMode: region.highlightMode,
+			displayMeasurements: true,
+			visibility: CONST.REGION_VISIBILITY.ALWAYS
+		};
+		let drawn;
+		try {
+			drawn = await canvas.regions.placeRegion(data, { create: false, allowEmpty: true });
+		} catch (error) {
+			console.warn(`${Manager.id} | could not start moving area ${region.id}`, error);
+			ui.notifications.error(Manager.localize("areaEffects.notifyMoveFail"));
+			return;
+		}
+		if (!drawn) return; // cancelled — silent
+		const shapes = drawn.shapes.map((shape) => shape.toObject());
+		if (!shapes.length) return;
+		// The region may have been deleted (expired / not sustained) while placing.
+		if (!region.parent?.regions?.has(region.id)) {
+			ui.notifications.warn(Manager.localize("areaEffects.notifyMoveGone", { name: region.name }));
+			return;
+		}
+		await this._regionOp(region, "move", shapes);
+		this._renderWindow();
+	}
+
 	/** Toggle the GM-only (hidden from players) visibility of an area (GM only). */
 	static async toggleGMOnly(region) {
 		if (!game.user.isGM) return;
@@ -1032,6 +1073,12 @@ export class AreaEffectsTool {
 			case "setEffects": {
 				const behavior = region.behaviors.find((b) => b.type === BEHAVIOR_TYPE);
 				if (behavior) await behavior.update({ system: { effects: value } });
+				break;
+			}
+			case "move": {
+				// Only the shape changes — the region, its behaviors (duration,
+				// rounds left) and flags (Sustain, caster, choices) are untouched.
+				if (Array.isArray(value) && value.length) await region.update({ shapes: value });
 				break;
 			}
 		}
@@ -1780,6 +1827,7 @@ class AreaEffectsWindow extends rememberWindowPosition(
 			enable(event, target) { this._onToggleEnabled(target?.dataset?.id); },
 			removeRegion(event, target) { this._onDeleteRegion(target?.dataset?.id); },
 			gmOnly(event, target) { this._onToggleGMOnly(target?.dataset?.id); },
+			moveRegion(event, target) { this._onMoveRegion(target?.dataset?.id); },
 			pickInstantEffect() { this._pickInstantEffect(); },
 			removeInstantEffect(event, target) { this._removeInstantEffect(target?.dataset?.index); },
 			placeInstant() { this._placeInstant(); }
@@ -2180,6 +2228,17 @@ class AreaEffectsWindow extends rememberWindowPosition(
 	async _onToggleGMOnly(id) {
 		const region = canvas.scene?.regions.get(id);
 		if (region) await AreaEffectsTool.toggleGMOnly(region);
+	}
+
+	async _onMoveRegion(id) {
+		const region = canvas.scene?.regions.get(id);
+		if (!region) return;
+		try {
+			await AreaEffectsTool.moveRegion(region);
+		} catch (error) {
+			console.error(`${Manager.id} | could not move the area`, error);
+			ui.notifications.error(Manager.localize("areaEffects.notifyMoveFail"));
+		}
 	}
 
 	async _onDeleteRegion(id) {

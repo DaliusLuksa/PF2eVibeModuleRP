@@ -13,6 +13,11 @@ const GM_RESPONSE_TIMEOUT_MS = 20_000;
 const CP = { pp: 1000, gp: 100, sp: 10, cp: 1 };
 const DENOMS = ["pp", "gp", "sp", "cp"];
 
+/** Sell Loot % of item value: default (pf2e sell rule) and allowed range. */
+const PCT_DEFAULT = 50;
+const PCT_MIN = 0;
+const PCT_MAX = 200;
+
 /**
  * [Vibed] Loot Distributor.
  *
@@ -122,14 +127,30 @@ export class LootDistributorTool {
 		return parts.length ? parts.join(", ") : `0 ${game.i18n.localize("PF2E.CurrencyAbbreviations.gp")}`;
 	}
 
-	/** Default sell value: 50% of the item's value for that quantity (pf2e sell rule). */
-	static _defaultPrice(item, quantity) {
+	/**
+	 * Value of ONE item in copper (may be fractional for priced-per-batch items
+	 * like arrows "per 10"). 0 when the item has no price.
+	 */
+	static _unitCopper(item) {
 		try {
-			const value = game.pf2e.Coins.fromPrice(item.price, quantity);
-			return this._toCoins(Math.floor(value.copperValue / 2));
+			const price = item.price;
+			const per = Math.max(1, Number(price?.per) || 1);
+			return new game.pf2e.Coins(price?.value ?? {}).copperValue / per;
 		} catch {
-			return { gp: 0, sp: 0, cp: 0 };
+			return 0;
 		}
+	}
+
+	/** Sell price for ONE item at `pct` % of its value (default 50 = pf2e sell rule). */
+	static _priceAtPct(item, pct) {
+		return this._toCoins(Math.floor((this._unitCopper(item) * pct) / 100));
+	}
+
+	/** % of the item's value that `copper` (per item) represents, clamped 0–200; null when unpriced. */
+	static _pctOf(item, copper) {
+		const unit = this._unitCopper(item);
+		if (unit <= 0) return null;
+		return Math.clamp(Math.round((copper / unit) * 100), PCT_MIN, PCT_MAX);
 	}
 
 	/* -------------------------------------------- */
@@ -257,7 +278,12 @@ export class LootDistributorTool {
 			.filter((r) => r.itemId && r.quantity > 0)
 			.map((r) => {
 				const item = seller.items.get(r.itemId);
-				return { name: item.name, img: item.img, quantity: r.quantity, copper: r.copper, price: this._coinsLabel(r.copper) };
+				const total = this._coinsLabel(r.copper);
+				const price =
+					r.quantity > 1 && Number.isFinite(r.unit)
+						? this._t("chat.priceEach", { total, each: this._coinsLabel(r.unit) })
+						: total;
+				return { name: item.name, img: item.img, quantity: r.quantity, copper: r.copper, price };
 			});
 		const totalCopper = lines.reduce((sum, l) => sum + l.copper, 0);
 
@@ -519,8 +545,16 @@ class LootDistributorWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 		super(options);
 		this.actor = options.actor;
 		this.mode = "sell";
-		/** @type {{key: string, itemId: string, quantity: number, gp: number, sp: number, cp: number, edited: boolean}[]} */
+		/**
+		 * gp/sp/cp = price for ONE item (the GM rates a single item); the row
+		 * total is that price × quantity. pct = % of the item's value (null when
+		 * the item has no price).
+		 * @type {{key: string, itemId: string, quantity: number, gp: number, sp: number, cp: number, pct: number|null}[]}
+		 */
 		this.rows = [];
+		/** Scroll the row list to the bottom on the next render (after adding a row). */
+		this._scrollToBottom = false;
+		this._scroll = null;
 		this.split = !!Manager.setting(LootDistributorTool.id, "split");
 		/** Actor ids unchecked in the recipient list (shared by both modes). */
 		this.excluded = new Set();
@@ -539,7 +573,7 @@ class LootDistributorWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 			title: "pf2e-vibemodulerp.lootDistributor.title",
 			resizable: true
 		},
-		position: { width: 620, height: "auto" },
+		position: { width: 690, height: "auto" },
 		actions: {
 			mode: LootDistributorWindow.#onMode,
 			addRow: LootDistributorWindow.#onAddRow,
@@ -576,19 +610,35 @@ class LootDistributorWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 			if (!row.itemId) continue;
 			const item = this.actor.items.get(row.itemId);
 			if (!item || !this._items().includes(item)) {
-				Object.assign(row, { itemId: "", quantity: 0, gp: 0, sp: 0, cp: 0, edited: false });
+				Object.assign(row, { itemId: "", quantity: 0, gp: 0, sp: 0, cp: 0, pct: PCT_DEFAULT });
 				continue;
 			}
 			const max = Math.max(item.quantity - this._claimed(row.itemId, row.key), 0);
-			if (row.quantity > max) {
-				row.quantity = max;
-				if (!row.edited) Object.assign(row, LootDistributorTool._defaultPrice(item, row.quantity));
-			}
+			if (row.quantity > max) row.quantity = max;
 		}
 	}
 
+	/** Point a row at `item` with everything still unclaimed and the default 50% price. */
+	_setRowItem(row, item) {
+		row.itemId = item?.id ?? "";
+		row.quantity = item ? Math.max(item.quantity - this._claimed(row.itemId, row.key), 0) : 0;
+		const priced = item && LootDistributorTool._unitCopper(item) > 0;
+		row.pct = priced || !item ? PCT_DEFAULT : null;
+		Object.assign(row, priced ? LootDistributorTool._priceAtPct(item, PCT_DEFAULT) : { gp: 0, sp: 0, cp: 0 });
+	}
+
+	_newRow() {
+		return { key: foundry.utils.randomID(), itemId: "", quantity: 0, gp: 0, sp: 0, cp: 0, pct: PCT_DEFAULT };
+	}
+
+	/** Price of ONE item of the row, in copper. */
+	_unitPrice(row) {
+		return LootDistributorTool._copper({ gp: row.gp, sp: row.sp, cp: row.cp });
+	}
+
+	/** Row total = price per item × quantity. */
 	_rowCopper(row) {
-		return row.itemId && row.quantity > 0 ? LootDistributorTool._copper(row) : 0;
+		return row.itemId && row.quantity > 0 ? this._unitPrice(row) * row.quantity : 0;
 	}
 
 	/** Total being split: sold rows (Sell Loot) or the typed amount (Distribute Coins). */
@@ -643,6 +693,9 @@ class LootDistributorWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 				img: item?.img ?? null,
 				max,
 				hasItem: !!item,
+				priced: row.pct !== null,
+				pctMin: PCT_MIN,
+				pctMax: PCT_MAX,
 				rowTotal: LootDistributorTool._coinsLabel(this._rowCopper(row))
 			};
 		});
@@ -688,6 +741,23 @@ class LootDistributorWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 		this.element.addEventListener("keydown", (event) => {
 			if (event.key === "Enter" && event.target.matches("input")) event.preventDefault();
 		});
+		// Drag an item from this character's inventory onto Sell Loot → new row.
+		this.element.addEventListener("dragover", (event) => {
+			if (this.mode !== "sell" || this.busy) return;
+			event.preventDefault();
+			this.element.classList.add("ld-dragover");
+		});
+		this.element.addEventListener("dragleave", (event) => {
+			if (!this.element.contains(event.relatedTarget)) this.element.classList.remove("ld-dragover");
+		});
+		this.element.addEventListener("drop", (event) => {
+			this.element.classList.remove("ld-dragover");
+			if (this.mode !== "sell" || this.busy) return;
+			event.preventDefault();
+			// dataTransfer is only readable during the event, so read it now.
+			const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
+			this._onDropItem(data).catch((error) => console.error(`${Manager.id} | loot-distributor drop failed`, error));
+		});
 		// A deferred background render runs once focus leaves the dropdown/input.
 		this.element.addEventListener("focusout", () => {
 			setTimeout(() => {
@@ -702,7 +772,7 @@ class LootDistributorWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 		];
 	}
 
-	/** True while a dropdown or input in this window has focus (works in popouts too). */
+	/** True while a dropdown or input in this window has focus (works in detached windows too). */
 	_editing() {
 		const active = this.element?.ownerDocument?.activeElement;
 		return !!active && this.element.contains(active) && active.matches("select, input");
@@ -729,24 +799,74 @@ class LootDistributorWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 		this._hookIds = [];
 	}
 
+	/** Remember scroll positions: every render replaces the row list. */
+	_preRender(context, options) {
+		const el = this.element;
+		if (el) {
+			this._scroll = {
+				rows: el.querySelector(".ld-rows")?.scrollTop ?? 0,
+				content: el.querySelector(".window-content")?.scrollTop ?? 0
+			};
+		}
+		return super._preRender?.(context, options);
+	}
+
+	_restoreScroll() {
+		const list = this.element.querySelector(".ld-rows");
+		const content = this.element.querySelector(".window-content");
+		if (this._scrollToBottom) {
+			this._scrollToBottom = false;
+			if (list) list.scrollTop = list.scrollHeight;
+			if (content) content.scrollTop = content.scrollHeight;
+			return;
+		}
+		if (!this._scroll) return;
+		if (list) list.scrollTop = this._scroll.rows;
+		if (content) content.scrollTop = this._scroll.content;
+	}
+
+	/** Dropped item → new row, only for sellable items of this character's own inventory. */
+	async _onDropItem(data) {
+		if (data?.type !== "Item" || !data.uuid) return;
+		const dropped = await fromUuid(data.uuid);
+		const owner = dropped?.actor;
+		const item = owner && (owner === this.actor || owner.id === this.actor.id) ? this.actor.items.get(dropped.id) : null;
+		if (!item) {
+			ui.notifications.warn(LootDistributorTool._t("notify.dropNotOwn", { name: this.actor.name }));
+			return;
+		}
+		if (!this._items().includes(item)) {
+			ui.notifications.warn(LootDistributorTool._t("notify.dropNotSellable", { name: item.name }));
+			return;
+		}
+		if (item.quantity - this._claimed(item.id, null) <= 0) {
+			ui.notifications.warn(LootDistributorTool._t("notify.dropAllListed", { name: item.name }));
+			return;
+		}
+		const row = this._newRow();
+		this.rows.push(row);
+		this._setRowItem(row, item);
+		this._scrollToBottom = true;
+		this.render();
+	}
+
 	_onRender(context, options) {
 		super._onRender?.(context, options);
 		this._pendingRender = false;
 		const root = this.element;
+		this._restoreScroll();
 
 		root.querySelectorAll("select[data-field='itemId']").forEach((select) => {
 			select.addEventListener("change", () => {
 				const row = this._row(select);
 				if (!row) return;
 				row.itemId = select.value;
-				const item = this.actor.items.get(row.itemId);
-				row.quantity = item ? Math.max(item.quantity - this._claimed(row.itemId, row.key), 0) : 0;
-				row.edited = false;
-				Object.assign(row, item ? LootDistributorTool._defaultPrice(item, row.quantity) : { gp: 0, sp: 0, cp: 0 });
+				this._setRowItem(row, this.actor.items.get(row.itemId) ?? null);
 				this.render();
 			});
 		});
 
+		// Quantity only multiplies the per-item price; the price itself stays.
 		root.querySelectorAll("input[data-field='quantity']").forEach((input) => {
 			input.addEventListener("change", () => {
 				const row = this._row(input);
@@ -754,23 +874,51 @@ class LootDistributorWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 				const item = this.actor.items.get(row.itemId);
 				const max = item ? Math.max(item.quantity - this._claimed(row.itemId, row.key), 0) : 0;
 				row.quantity = Math.clamp(Math.floor(Number(input.value)) || 0, 0, max);
-				if (item && !row.edited) Object.assign(row, LootDistributorTool._defaultPrice(item, row.quantity));
 				this.render();
 			});
 		});
 
+		// Coins typed → % follows (no re-render, focus kept).
 		root.querySelectorAll(".ld-row input[data-field='gp'], .ld-row input[data-field='sp'], .ld-row input[data-field='cp']").forEach((input) => {
 			const apply = () => {
 				const row = this._row(input);
 				if (!row) return;
 				row[input.dataset.field] = Math.max(Math.floor(Number(input.value)) || 0, 0);
-				row.edited = true;
+				const item = this.actor.items.get(row.itemId);
+				if (item && row.pct !== null) {
+					row.pct = LootDistributorTool._pctOf(item, this._unitPrice(row));
+					const pct = input.closest(".ld-row")?.querySelector("input[data-field='pct']");
+					if (pct) pct.value = row.pct;
+				}
 				this._refreshTotals();
 			};
 			input.addEventListener("input", apply);
 			input.addEventListener("change", () => {
 				apply();
 				input.value = this._row(input)?.[input.dataset.field] ?? 0;
+			});
+		});
+
+		// % typed → coins follow (per item, fewest coins).
+		root.querySelectorAll(".ld-row input[data-field='pct']").forEach((input) => {
+			const apply = () => {
+				const row = this._row(input);
+				const item = row ? this.actor.items.get(row.itemId) : null;
+				if (!item || row.pct === null) return;
+				row.pct = Math.clamp(Math.floor(Number(input.value)) || 0, PCT_MIN, PCT_MAX);
+				Object.assign(row, LootDistributorTool._priceAtPct(item, row.pct));
+				const line = input.closest(".ld-row");
+				for (const d of ["gp", "sp", "cp"]) {
+					const coin = line?.querySelector(`input[data-field='${d}']`);
+					if (coin) coin.value = row[d];
+				}
+				this._refreshTotals();
+			};
+			input.addEventListener("input", apply);
+			input.addEventListener("change", () => {
+				apply();
+				const row = this._row(input);
+				if (row?.pct !== null && row?.pct !== undefined) input.value = row.pct;
 			});
 		});
 
@@ -834,7 +982,8 @@ class LootDistributorWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 	}
 
 	static #onAddRow() {
-		this.rows.push({ key: foundry.utils.randomID(), itemId: "", quantity: 0, gp: 0, sp: 0, cp: 0, edited: false });
+		this.rows.push(this._newRow());
+		this._scrollToBottom = true;
 		this.render();
 	}
 
@@ -864,7 +1013,7 @@ class LootDistributorWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 	static async #onSell() {
 		const rows = this.rows
 			.filter((r) => r.itemId && r.quantity > 0)
-			.map((r) => ({ itemId: r.itemId, quantity: r.quantity, copper: this._rowCopper(r) }));
+			.map((r) => ({ itemId: r.itemId, quantity: r.quantity, unit: this._unitPrice(r), copper: this._rowCopper(r) }));
 		if (!rows.length) {
 			ui.notifications.warn(LootDistributorTool._t("notify.noRows"));
 			return;

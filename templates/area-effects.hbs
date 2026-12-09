@@ -153,6 +153,7 @@
                 {{#if @root.isGM}}
                     <button type="button" class="ae-btn" data-action="gmOnly" data-id="{{this.id}}" data-tooltip="{{#if this.gmOnly}}{{@root.i18n 'gmOnlyOn'}}{{else}}{{@root.i18n 'gmOnlyOff'}}{{/if}}"><i class="fa-solid {{#if this.gmOnly}}fa-eye-slash{{else}}fa-eye{{/if}}"></i></button>
                 {{/if}}
+                    <button type="button" class="ae-btn" data-action="moveRegion" data-id="{{this.id}}" data-tooltip="{{@root.i18n 'move'}}"><i class="fa-solid fa-arrows-up-down-left-right"></i></button>
                     <button type="button" class="ae-btn" data-action="enable" data-id="{{this.id}}" data-tooltip="{{#if this.disabled}}{{@root.i18n 'enable'}}{{else}}{{@root.i18n 'disable'}}{{/if}}"><i class="fa-solid {{#if this.disabled}}fa-play{{else}}fa-pause{{/if}}"></i></button>
                     <button type="button" class="ae-btn danger" data-action="removeRegion" data-id="{{this.id}}" data-tooltip="{{@root.i18n 'delete'}}"><i class="fa-solid fa-trash"></i></button>
                 </div>
