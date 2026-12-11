@@ -5,6 +5,8 @@ const CREATURE_TYPES = new Set([`${BT_ID}.creature`, `${BT_ID}.npc`]);
 const SOCKET_EVENT = `module.${Manager.id}`;
 const SOCKET_ADD = "bestiaryAutoAdd";
 const SOCKET_ADD_RESULT = "bestiaryAutoAddResult";
+const SOCKET_UNHIDE = "bestiaryUnhide";
+const SOCKET_UNHIDE_RESULT = "bestiaryUnhideResult";
 const REQUEST_TIMEOUT_MS = 15000;
 /** Update option on our own sync writes, so they don't start another sync round. */
 const SYNC_OPTION = "vibeBestiarySync";
@@ -201,6 +203,7 @@ export class BestiaryFixesTool {
 			const mod = game.modules.get(Manager.id);
 			if (!mod.api) mod.api = {};
 			mod.api.bestiaryEnsureEntry = (token) => this.ensureEntry(token);
+			mod.api.bestiaryResolveEntry = (token, options) => this.resolveEntry(token, options);
 		} catch {}
 	}
 
@@ -412,27 +415,108 @@ export class BestiaryFixesTool {
 	 * creature can't be added or no GM is online.
 	 */
 	static async ensureEntry(target) {
-		if (!this._active()) return null;
+		return (await this.resolveEntry(target)).page;
+	}
+
+	/**
+	 * The creature's entry, added when missing. With `unhide`, a hidden entry of a token
+	 * that isn't hidden on the scene is unhidden too (someone can see / target it, so the
+	 * entry must open). Returns `{page, reason, action, error}`: `reason` is null on
+	 * success, otherwise why it failed (`action` "add" or "unhide"); `page` may still be
+	 * set when only the unhide failed.
+	 */
+	static async resolveEntry(target, { unhide = false } = {}) {
+		if (!this._active()) return { page: null, reason: "disabled" };
 		const resolved = this._resolveTarget(target);
-		if (!resolved) return null;
-		const existing = this.findAnyPage(resolved.baseActor);
-		if (existing) return existing;
-		if (!this._canAutoAdd(resolved.actor, resolved.baseActor)) return null;
-		if (game.user.isGM) return this._gmAdd(resolved);
+		if (!resolved) return { page: null, reason: "noActor" };
+		let page = this.findAnyPage(resolved.baseActor);
+		if (!page) {
+			const added = await this._add(resolved);
+			if (!added.page) return { ...added, action: "add" };
+			page = added.page;
+		}
+		if (unhide && page.system?.hidden && !resolved.tokenDoc?.hidden) {
+			const result = await this._unhide(page, resolved);
+			if (result.reason) return { page, ...result, action: "unhide" };
+		}
+		return { page, reason: null };
+	}
+
+	static async _add(resolved) {
+		if (!this._canAutoAdd(resolved.actor, resolved.baseActor)) return { page: null, reason: "notTracked" };
+		if (game.user.isGM) {
+			try {
+				const page = await this._gmAdd(resolved);
+				return page ? { page, reason: null } : { page: null, reason: "failed" };
+			} catch (error) {
+				console.error(`${Manager.id} | bestiary-fixes: auto-add failed`, error);
+				return { page: null, reason: "failed", error: error?.message ?? String(error) };
+			}
+		}
 		const gm = this._activeGM();
-		if (!gm) return null;
-		const ok = await this._request(gm, {
+		if (!gm) return { page: null, reason: "noGm" };
+		const reply = await this._request(gm, SOCKET_ADD, {
 			tokenUuid: resolved.tokenDoc?.uuid ?? null,
 			actorUuid: resolved.tokenDoc ? null : resolved.baseActor.uuid
 		});
-		if (!ok) return null;
+		if (reply.timeout) return { page: null, reason: "timeout" };
+		if (!reply.ok) return { page: null, reason: "failed", error: reply.error ?? null };
 		// The new page may reach this client just after the GM's reply.
-		for (let i = 0; i < 20; i++) {
-			const page = this.findAnyPage(resolved.baseActor);
-			if (page) return page;
+		const page = await this._waitFor(() => this.findAnyPage(resolved.baseActor));
+		return page ? { page, reason: null } : { page: null, reason: "notArrived" };
+	}
+
+	/** Unhide the entry: page owners directly (Bestiary Tracking's pages are default OWNER), else via the GM. */
+	static async _unhide(page, resolved) {
+		const name = resolved.actor?.name ?? page.name;
+		if (page.isOwner) {
+			try {
+				await page.update({ "system.hidden": false });
+				this._refreshBestiary();
+			} catch (error) {
+				console.error(`${Manager.id} | bestiary-fixes: unhide failed`, error);
+				return { reason: "failed", error: error?.message ?? String(error) };
+			}
+		} else {
+			const gm = this._activeGM();
+			if (!gm) return { reason: "noGm" };
+			const reply = await this._request(gm, SOCKET_UNHIDE, {
+				pageUuid: page.uuid,
+				tokenUuid: resolved.tokenDoc?.uuid ?? null
+			});
+			if (reply.timeout) return { reason: "timeout" };
+			if (!reply.ok) return { reason: "failed", error: reply.error ?? null };
+		}
+		const shown = await this._waitFor(() => !page.system?.hidden);
+		if (!shown) return { reason: "stillHidden" };
+		console.log(`${Manager.id} | bestiary-fixes: unhid the Bestiary entry of "${name}"`);
+		return { reason: null };
+	}
+
+	static async _waitFor(check, tries = 20) {
+		for (let i = 0; i < tries; i++) {
+			const value = check();
+			if (value) return value;
 			await new Promise((r) => setTimeout(r, 100));
 		}
 		return null;
+	}
+
+	/**
+	 * Warning (and console line) for a failed `resolveEntry`, naming the creature and the
+	 * reason. Returns false when there was nothing to report (success, tool off).
+	 */
+	static reportFailure(result, target) {
+		if (!result?.reason || result.reason === "disabled" || result.reason === "noActor") return false;
+		const t = (key, data) => game.i18n.format(`${Manager.id}.bestiaryFixes.${key}`, data ?? {});
+		const resolved = this._resolveTarget(target);
+		const name = resolved?.actor?.name ?? result.page?.name ?? "?";
+		let reason = t(`reason.${result.reason}`);
+		if (result.error) reason = `${reason} (${result.error})`;
+		const message = t(result.action === "unhide" ? "notify.unhideFailed" : "notify.addFailed", { name, reason });
+		console.warn(`${Manager.id} | bestiary-fixes: ${message}`);
+		ui.notifications.warn(message);
+		return true;
 	}
 
 	/** GM: one add at a time, so two requests for one creature can't make two entries. */
@@ -499,44 +583,73 @@ export class BestiaryFixesTool {
 		}
 	}
 
-	static _request(gm, payload) {
+	/** Ask the GM; resolves `{ok, error}` from the reply, or `{ok: false, timeout: true}`. */
+	static _request(gm, action, payload) {
 		const requestId = foundry.utils.randomID();
 		return new Promise((resolve) => {
 			const timer = setTimeout(() => {
 				this._pending.delete(requestId);
-				resolve(false);
+				resolve({ ok: false, timeout: true });
 			}, REQUEST_TIMEOUT_MS);
-			this._pending.set(requestId, (ok) => {
+			this._pending.set(requestId, (reply) => {
 				clearTimeout(timer);
 				this._pending.delete(requestId);
-				resolve(ok);
+				resolve(reply);
 			});
-			game.socket.emit(SOCKET_EVENT, { action: SOCKET_ADD, requestId, userId: game.user.id, ...payload }, { recipients: [gm.id] });
+			game.socket.emit(SOCKET_EVENT, { action, requestId, userId: game.user.id, ...payload }, { recipients: [gm.id] });
 		});
 	}
 
 	static _onSocketMessage(data, userId) {
-		if (data?.action === SOCKET_ADD_RESULT) {
+		if (data?.action === SOCKET_ADD_RESULT || data?.action === SOCKET_UNHIDE_RESULT) {
 			if (data.userId !== game.user.id || !game.users.get(userId)?.isGM) return;
-			this._pending.get(data.requestId)?.(!!data.ok);
+			this._pending.get(data.requestId)?.({ ok: !!data.ok, error: data.error ?? null });
 			return;
 		}
-		if (data?.action !== SOCKET_ADD) return;
+		const work = data?.action === SOCKET_ADD ? () => this._gmHandleAdd(data)
+			: data?.action === SOCKET_UNHIDE ? () => this._gmHandleUnhide(data)
+			: null;
+		if (!work) return;
 		if (!game.user.isGM || this._activeGM()?.id !== game.user.id || data.userId !== userId) return;
-		(async () => {
-			const doc = await fromUuid(data.tokenUuid ?? data.actorUuid ?? "");
-			const resolved = this._resolveTarget(doc);
-			if (!resolved) return false;
-			const page = this.findAnyPage(resolved.baseActor) ?? (await this._gmAdd(resolved));
-			return !!page;
-		})()
+		const resultAction = data.action === SOCKET_ADD ? SOCKET_ADD_RESULT : SOCKET_UNHIDE_RESULT;
+		Promise.resolve()
+			.then(work)
+			.then((ok) => ({ ok: !!ok, error: ok ? null : undefined }))
 			.catch((error) => {
-				console.error(`${Manager.id} | bestiary-fixes: auto-add failed`, error);
-				return false;
+				console.error(`${Manager.id} | bestiary-fixes: ${data.action} failed`, error);
+				return { ok: false, error: error?.message ?? String(error) };
 			})
-			.then((ok) => {
-				game.socket.emit(SOCKET_EVENT, { action: SOCKET_ADD_RESULT, requestId: data.requestId, userId, ok }, { recipients: [userId] });
+			.then(({ ok, error }) => {
+				game.socket.emit(SOCKET_EVENT, { action: resultAction, requestId: data.requestId, userId, ok, error: error ?? null }, { recipients: [userId] });
 			});
+	}
+
+	static async _gmHandleAdd(data) {
+		const doc = await fromUuid(data.tokenUuid ?? data.actorUuid ?? "");
+		const resolved = this._resolveTarget(doc);
+		if (!resolved) throw new Error("creature not found on the GM's side");
+		const page = this.findAnyPage(resolved.baseActor) ?? (await this._gmAdd(resolved));
+		if (!page) throw new Error("Bestiary Tracking didn't create the entry");
+		return true;
+	}
+
+	/** GM: unhide only an entry of the active bestiary that belongs to a token that isn't hidden. */
+	static async _gmHandleUnhide(data) {
+		const page = await fromUuid(data.pageUuid ?? "");
+		if (!page || page.parent?.id !== this._bestiary()?.id || !String(page.type).startsWith(`${BT_ID}.`)) {
+			throw new Error("entry not found in the active Bestiary");
+		}
+		const tokenDoc = data.tokenUuid ? await fromUuid(data.tokenUuid) : null;
+		const resolved = this._resolveTarget(tokenDoc);
+		if (!resolved?.tokenDoc) throw new Error("token not found on the GM's side");
+		if (resolved.tokenDoc.hidden) throw new Error("the token is hidden");
+		if (!page.system?.actorBelongs?.(resolved.baseActor)) throw new Error("entry doesn't belong to that token");
+		if (page.system.hidden) {
+			await page.update({ "system.hidden": false });
+			this._refreshBestiary();
+			console.log(`${Manager.id} | bestiary-fixes: unhid the Bestiary entry of "${resolved.actor.name}" for ${game.users.get(data.userId)?.name}`);
+		}
+		return true;
 	}
 
 	/** Bestiary Tracking registers combatants only at combat start: add ones that join later. */
@@ -603,19 +716,24 @@ export class BestiaryFixesTool {
 		return true;
 	}
 
+	/** Double-click on a creature with no entry, or with a hidden one (the token is visible, so it must open). */
 	static _shouldAddOnOpen(token, event) {
 		if (!this._opensBestiary(token, !!event?.altKey)) return false;
 		const resolved = this._resolveTarget(token);
-		if (!resolved || this.findAnyPage(resolved.baseActor)) return false;
-		return this._canAutoAdd(resolved.actor, resolved.baseActor);
+		if (!resolved) return false;
+		const page = this.findAnyPage(resolved.baseActor);
+		if (page) return !!page.system?.hidden && !resolved.tokenDoc?.hidden;
+		return true;
 	}
 
-	/** Add in the background, then double-click again so Bestiary Tracking opens the new entry. */
+	/** Add / unhide in the background, then double-click again so Bestiary Tracking opens the entry. */
 	static _addAndOpen(token, altKey) {
-		this.ensureEntry(token)
-			.then((page) => {
-				if (!page) {
-					ui.notifications.info(game.i18n.localize("PF2EBestiary.Macros.ShowMonster.TargetNotInBestiary"));
+		this.resolveEntry(token, { unhide: true })
+			.then((result) => {
+				if (!result.page || result.reason) {
+					if (!this.reportFailure(result, token)) {
+						ui.notifications.info(game.i18n.localize("PF2EBestiary.Macros.ShowMonster.TargetNotInBestiary"));
+					}
 					return;
 				}
 				if (token.destroyed || !token.document?.parent) return;
@@ -629,6 +747,9 @@ export class BestiaryFixesTool {
 					preventDefault() {}
 				});
 			})
-			.catch((error) => console.error(`${Manager.id} | bestiary-fixes: auto-add on double-click failed`, error));
+			.catch((error) => {
+				console.error(`${Manager.id} | bestiary-fixes: double-click open failed`, error);
+				this.reportFailure({ reason: "failed", error: error?.message ?? String(error) }, token);
+			});
 	}
 }

@@ -261,7 +261,7 @@ export class RecallKnowledgeTool {
 		}
 		const page = this.findPage(token) ?? (await this._autoAdd(token));
 		if (!page) {
-			ui.notifications.warn(this._t("notify.notInBestiary"));
+			if (page !== false) ui.notifications.warn(this._t("notify.notInBestiary"));
 			return null;
 		}
 		const gm = this._activeGM();
@@ -293,7 +293,7 @@ export class RecallKnowledgeTool {
 		const tokenDoc = targetToken?.document ?? targetToken;
 		const page = this.findPage(targetToken) ?? (await this._autoAdd(targetToken));
 		if (!character || !tokenDoc?.uuid || !page) {
-			ui.notifications.warn(this._t("notify.notInBestiary"));
+			if (page !== false) ui.notifications.warn(this._t("notify.notInBestiary"));
 			return null;
 		}
 		if (!this._activeGM()) {
@@ -353,11 +353,16 @@ export class RecallKnowledgeTool {
 		return page;
 	}
 
-	/** No entry yet: Bestiary fixes adds the creature silently (via the GM); then the visible page, if any. */
+	/**
+	 * No visible entry: Bestiary fixes adds the creature silently or unhides its entry
+	 * (the target is visible); then the visible page. False when that failed and a
+	 * warning with the reason was already shown, null otherwise.
+	 */
 	static async _autoAdd(token) {
 		try {
-			const added = await BestiaryFixesTool.ensureEntry(token);
-			return added ? this.findPage(token) : null;
+			const result = await BestiaryFixesTool.resolveEntry(token, { unhide: true });
+			if (result.page && !result.reason) return this.findPage(token);
+			return BestiaryFixesTool.reportFailure(result, token) ? false : null;
 		} catch (error) {
 			console.error(`${Manager.id} | recall-knowledge auto-add failed`, error);
 			return null;

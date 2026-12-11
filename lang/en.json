@@ -342,6 +342,17 @@
     "dyingAutomation": {
       "notify": {
         "noGm": "PF2e VibeModuleRP: no GM is connected, so the Dying/Dead condition could not be automated for {name}. Add it manually."
+      },
+      "prompt": {
+        "text": "<strong>{name}</strong> is dying (Dying {dying}) and has {points} Hero Points. Spend all of them to stabilize, or roll the recovery check?",
+        "stabilize": "Stabilize",
+        "roll": "Roll",
+        "stabilized": "<strong>{name}</strong> spent all {points} Hero Points and stabilized at 0 HP (Heroic Recovery).",
+        "rolled": "<strong>{name}</strong> rolled the recovery check.",
+        "notDying": "{name} is no longer dying.",
+        "noPoints": "{name} has no Hero Points left.",
+        "notOwner": "Only the character's owner or the GM can choose.",
+        "turnOver": "That turn is over."
       }
     },
     "hide-cursor": {
@@ -465,6 +476,20 @@
         "createActorHint": "Creates a \"Job Board\" actor (Loot) in the Actors sidebar. Place its token on any scene: players open the board with one click on it (with their own token selected), the GM with a double-click. One actor is enough: place its token on as many scenes as you like, every board shows the same jobs.",
         "levelInvalid": "The minimum job level can't be higher than the maximum.",
         "daysInvalid": "The minimum days can't be higher than the maximum."
+      }
+    },
+    "bestiaryFixes": {
+      "notify": {
+        "unhideFailed": "Bestiary: couldn't unhide {name}'s entry — {reason}.",
+        "addFailed": "Bestiary: couldn't add {name} to the Bestiary — {reason}."
+      },
+      "reason": {
+        "noGm": "no GM is online",
+        "timeout": "the GM didn't answer within 15 seconds",
+        "failed": "the update failed",
+        "notArrived": "the GM added it, but the entry never reached this client",
+        "stillHidden": "it is still hidden after the update",
+        "notTracked": "Bestiary Tracking doesn't track this creature (player-owned, item pile, or its Bestiary section is turned off)"
       }
     },
     "exploitVulnBestiary": {
@@ -888,7 +913,8 @@
         "spellshape": "Spellshape settings",
         "activation-toggles": "Activation Toggles settings",
         "prone-reminder": "Prone Reminder settings",
-        "bestiary-fixes": "Bestiary Tracking settings"
+        "bestiary-fixes": "Bestiary Tracking settings",
+        "session-logger": "Session Log settings"
       },
       "frightened-decay": {
         "enabled": {
@@ -899,7 +925,7 @@
       "dying-automation": {
         "enabled": {
           "name": "Enable Dying & Wounded Automation",
-          "hint": "Player characters only. When a PC's HP drops from above 0 to exactly 0 from damage, they gain Dying 1 (Dying 2 if the dropping blow was a critical hit) plus their current Wounded value. When HP is healed back above 0, any Dying still present is removed (manual stabilization to Dying 0 is left alone), and every time the Dying condition is lost, Wounded 1 is gained or increased by 1. Damage taken while already dying and recovery checks stay manual. If the change was caused by a user who doesn't own the target (another player's heal or AoE), a connected GM applies it over the module socket."
+          "hint": "Player characters only. When a PC's HP drops from above 0 to exactly 0 from damage, they gain Dying 1 (Dying 2 if the dropping blow was a critical hit) plus their current Wounded value. When HP is healed back above 0, any Dying still present is removed (manual stabilization to Dying 0 is left alone), and every time the Dying condition is lost, Wounded 1 is gained or increased by 1. Damage taken while already dying stays manual.If the change was caused by a user who doesn't own the target (another player's heal or AoE), a connected GM applies it over the module socket. Recovery checks apply themselves: critical success Dying -2, success -1, failure +1, critical failure +2; reaching Dying 0 at 0 HP leaves the PC Unconscious (healing wakes them). Turn on \"Auto roll recovery checks\" in the Party Hub settings to roll them at the start of the turn."
         },
         "automateDeath": {
           "name": "Automate Death at Max Dying",
@@ -1274,10 +1300,16 @@
           "hint": "Recall Knowledge for PF2E Bestiary Tracking (Quick Actions or the VibeModuleRP Macros compendium). Target ONE creature in the Bestiary (with Bestiary Tracking fixes on, a missing creature is added automatically) and pick one thing to ask about (or Custom); its name is revealed automatically. The GM gets a GM-only card with the same tables as the Workbench Recall_Knowledge macro plus this character's attempt count and the results for this attempt, and decides in a popup what to reveal. Clear count on the card resets the count. A revealed immunity, weakness or resistance is always revealed whole (value and exceptions too), however it is revealed."
         }
       },
+      "session-logger": {
+        "enabled": {
+          "name": "Save the GM's console log on the server",
+          "hint": "On the Gamemaster's client, every console message, uncaught error and notification is saved, with a performance sample (memory where the browser reports it, FPS, lag, page elements, hooks …) every minute. The log is uploaded once a minute to Data/vibe-logs/<world id>/ on the server, one file per session (split into parts of about 256 KB). Old logs are not deleted automatically."
+        }
+      },
       "bestiary-fixes": {
         "enabled": {
           "name": "Enable PF2E Bestiary Tracking fixes",
-          "hint": "Same-name creatures with different stats (immunities, weaknesses, attributes, skills, traits …) get their own Bestiary entries, and entries with the same name share what is revealed. Creatures that aren't in the Bestiary yet are added silently (GM online needed) when a player double-clicks them, when Recall Knowledge / Exploit Vulnerability targets them, or when they join a combat that already started. Players can double-click to open the Bestiary even when the token's own permissions hide it."
+          "hint": "Same-name creatures with different stats (immunities, weaknesses, attributes, skills, traits …) get their own Bestiary entries, and entries with the same name share what is revealed. Creatures that aren't in the Bestiary yet are added silently (GM online needed) when a player double-clicks them, when Recall Knowledge / Exploit Vulnerability targets them, or when they join a combat that already started. A hidden entry is unhidden when its creature is double-clicked or targeted by Recall Knowledge / Exploit Vulnerability while its token is visible. Players can double-click to open the Bestiary even when the token's own permissions hide it."
         }
       },
       "exploit-vuln-bestiary": {
@@ -1388,6 +1420,8 @@
         "autoRollInitiative": "Auto roll initiative dice",
         "autoRollInitiativeHint": "On: as soon as your assigned character is added to the encounter without initiative, it is rolled automatically with the character's chosen initiative skill (no roll dialog). Works even when the Party Hub is closed. Saved per user.",
         "autoRollInitiativeGm": "Players only: the GM never auto-rolls.",
+        "autoRecovery": "Auto roll recovery checks",
+        "autoRecoveryHint": "On: at the start of your assigned character's turn while they are dying, the recovery check is rolled automatically. If they have Hero Points, a chat card first asks whether to spend all of them to stabilize or to roll. Works even when the Party Hub is closed. Saved per user.",
         "hpBar": "HP bar colors",
         "hpBarHint": "The HP bar turns orange at or below the first value and red at or below the second (percent of max HP). Saved per user.",
         "hpMid": "Orange at or below",
@@ -1412,6 +1446,11 @@
         "offline": "Nobody who owns {name} is online right now.",
         "busy": "A trade is already in progress.",
         "unavailable": "Request Trade isn't available right now."
+      },
+      "createItem": {
+        "title": "Create Item",
+        "prompt": "What kind of item do you want to create?",
+        "submit": "Create"
       }
     }
   }

@@ -1348,6 +1348,11 @@
   white-space: nowrap;
 }
 
+/* Create Item sits at the right end; Request Trade follows right after it */
+.vibe-party-hub .ph-create-btn ~ .ph-trade-btn {
+  margin-left: 0;
+}
+
 /* Trade panel: centered like the Rest panel, dropdown in the middle */
 .vibe-party-hub .ph-trade-select {
   width: min(16rem, 90%);
@@ -1479,7 +1484,8 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.5rem;
   margin-bottom: 0.3rem;
   font-size: var(--font-size-12);
 }

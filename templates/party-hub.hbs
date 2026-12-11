@@ -525,6 +525,10 @@
         <span class="ph-coin" data-tooltip="{{coin.label}}"><img src="{{coin.img}}" alt="{{coin.unit}}" width="18" height="18"> {{coin.value}}</span>
         {{/each}}
     </span>
+    {{#if col.canCreateItem}}
+    {{!-- One Create Item button (type picked in the column panel) --}}
+    <button type="button" class="ph-trade-btn ph-create-btn" data-ph-create-open><i class="fa-solid fa-plus"></i> {{@root.labels.createItem}}</button>
+    {{/if}}
     {{#if col.canTrade}}
     {{!-- Request Trade (pf2e's native trade) — right end of the coins line --}}
     <button type="button" class="ph-trade-btn" data-ph-trade-open><i class="fa-regular fa-money-bill-transfer"></i> {{@root.labels.requestTrade}}</button>
@@ -634,6 +638,13 @@
                     </div>
                 </div>
                 <p class="hint">{{@root.i18n 'settings.autoRollInitiativeHint'}}{{#if settings.autoInitiativeLocked}} {{@root.i18n 'settings.autoRollInitiativeGm'}}{{/if}}</p>
+                <div class="form-group{{#if settings.autoInitiativeLocked}} ph-disabled{{/if}}">
+                    <label for="ph-auto-recovery">{{@root.i18n 'settings.autoRecovery'}}</label>
+                    <div class="form-fields">
+                        <input type="checkbox" id="ph-auto-recovery" name="autoRecovery"{{#if settings.autoRecovery}} checked{{/if}}{{#if settings.autoInitiativeLocked}} disabled{{/if}}>
+                    </div>
+                </div>
+                <p class="hint">{{@root.i18n 'settings.autoRecoveryHint'}}{{#if settings.autoInitiativeLocked}} {{@root.i18n 'settings.autoRollInitiativeGm'}}{{/if}}</p>
             </fieldset>
 
             <fieldset class="ph-settings-group">
@@ -710,6 +721,22 @@
                     <footer class="ph-settings-footer">
                         <button type="button" data-ph-panel-back><i class="fa-solid fa-arrow-left"></i> {{@root.i18n 'settings.back'}}</button>
                         <button type="button" data-ph-trade-submit{{#unless col.panel.canSubmit}} disabled{{/unless}}><i class="fa-regular fa-money-bill-transfer"></i> {{col.panel.title}}</button>
+                    </footer>
+                </div>
+                {{else if col.panel.create}}
+                {{!-- Create Item: centered like Trade, item type dropdown --}}
+                <div class="ph-rest-body ph-trade-body">
+                    <img class="ph-portrait" src="{{col.img}}" alt="{{col.name}}" width="96" height="96">
+                    <h3 class="ph-name">{{col.name}}</h3>
+                    <p><i class="fa-solid fa-plus"></i> {{col.panel.prompt}}</p>
+                    <select class="ph-trade-select" data-ph-create-type>
+                        {{#each col.panel.types as |t|}}
+                        <option value="{{t.type}}"{{#if t.selected}} selected{{/if}}>{{t.label}}</option>
+                        {{/each}}
+                    </select>
+                    <footer class="ph-settings-footer">
+                        <button type="button" data-ph-panel-back><i class="fa-solid fa-arrow-left"></i> {{@root.i18n 'settings.back'}}</button>
+                        <button type="button" data-ph-create-submit><i class="fa-solid fa-plus"></i> {{col.panel.submit}}</button>
                     </footer>
                 </div>
                 {{else if col.panel.coins}}

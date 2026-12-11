@@ -4,6 +4,16 @@ const DYING_SLUG = "dying";
 const WOUNDED_SLUG = "wounded";
 const DEAD_SLUG = "dead";
 const DOOMED_SLUG = "doomed";
+const UNCONSCIOUS_SLUG = "unconscious";
+/** Domain pf2e gives the recovery check (`rollRecovery` → Statistic slug `dying-recovery`). */
+const RECOVERY_DOMAIN = "dying-recovery-check";
+/** Dying change per recovery-check result (Player Core p.411; the table's ruling: no Wounded added). */
+const RECOVERY_DELTA = { criticalSuccess: -2, success: -1, failure: 1, criticalFailure: 2 };
+/** How long a deleted recovery card waits for its Hero Point reroll card. */
+const REROLL_WINDOW_MS = 30_000;
+/** Longest wait for Dice So Nice before applying a recovery result. */
+const DICE_WAIT_MS = 15_000;
+const PROMPT_FLAG = "recoveryPrompt";
 /** How long a captured damage outcome stays valid for matching against an HP-to-zero update. */
 const OUTCOME_WINDOW_MS = 10_000;
 /** Dying 4 means death per the rules; used as the fallback max when the actor's derived max is unavailable. */
@@ -45,6 +55,18 @@ const GM_RESPONSE_TIMEOUT_MS = 20_000;
  *   scope, default on): when disabled, no Dead is ever applied automatically
  *   and a knockdown that would land at max Dying just applies Dying capped
  *   at the PC's max.
+ * - Recovery checks apply themselves: every recovery check posted by this
+ *   client (sheet d20, Party Hub d20, the auto roll) changes Dying by -2 / -1 /
+ *   +1 / +2 for crit success / success / failure / crit failure once Dice So
+ *   Nice is done (no Wounded added - the table's ruling). Reaching Dying 0
+ *   at 0 HP leaves the PC Unconscious (Dying's granted Unconscious goes with
+ *   it, and pf2e counts a 0 HP creature with neither as dead). A Hero Point
+ *   reroll undoes the first result and applies the kept one.
+ * - Heroic Recovery card (Player Core p.412): at the start of a dying PC's
+ *   turn with Hero Points, the Party Hub's auto roll posts a card with
+ *   Stabilize (spend all Hero Points, lose Dying without Wounded, stay
+ *   Unconscious at 0 HP) and Roll buttons for the owner and the GM.
+ * - Healed above 0 HP: the leftover Unconscious from a stabilized PC is removed.
  *
  * Detection rides the system's own plumbing: `applyDamage()` passes the
  * signed HP delta as the `damageTaken` update option (and `_preUpdate`
@@ -88,6 +110,14 @@ export class DyingAutomationTool {
 	/** Pending GM condition-write requests, keyed by request id. */
 	static _pendingGmRequests = new Map();
 	static _originalApplyDamage = null;
+	/** messageId -> {actorUuid, outcome, snapshot} for recovery checks this client applied. */
+	static _appliedRecovery = new Map();
+	/** actor.uuid -> {outcome, snapshot, time}: applied card deleted, waiting for its reroll card. */
+	static _rerollPending = new Map();
+	/** Prompt cards whose button is being handled on this client. */
+	static _promptBusy = new Set();
+	/** Dying item ids deleted by Heroic Recovery (no Wounded; backup for the delete option). */
+	static _noWoundedIds = new Set();
 
 	/* -------------------------------------------- */
 	/*  Lifecycle                                   */
@@ -99,6 +129,9 @@ export class DyingAutomationTool {
 		Hooks.on("createItem", this._onItemChange.bind(this));
 		Hooks.on("updateItem", this._onItemChange.bind(this));
 		Hooks.on("deleteItem", this._onDeleteItem.bind(this));
+		Hooks.on("createChatMessage", this._onCreateMessage.bind(this));
+		Hooks.on("deleteChatMessage", this._onDeleteMessage.bind(this));
+		Hooks.on("renderChatMessageHTML", this._onRenderChatMessage.bind(this));
 		game.socket.on(SOCKET_EVENT, this._onSocketMessage.bind(this));
 		console.debug(`${Manager.id} | dying-automation hooks installed`);
 	}
@@ -206,8 +239,16 @@ export class DyingAutomationTool {
 	/** HP climbed back above zero: remove Dying only if it is still present (manual stabilization stays respected). */
 	static async _onHealedAboveZero(actor) {
 		const dying = actor.getCondition?.(DYING_SLUG);
-		if (!dying || dying.isLocked) return;
-		await this._writeCondition(actor, "removeDying");
+		if (dying && !dying.isLocked) await this._writeCondition(actor, "removeDying");
+		// A stabilized PC keeps a standalone Unconscious at 0 HP; healing wakes them (Player Core p.413).
+		if (this._standaloneUnconscious(actor)) await this._writeCondition(actor, "removeUnconscious");
+	}
+
+	/** An Unconscious condition item that no other item grants (Dying's own copy leaves with Dying). */
+	static _standaloneUnconscious(actor) {
+		return (actor?.itemTypes?.condition ?? []).find((item) =>
+			(item.slug ?? item.system?.slug) === UNCONSCIOUS_SLUG && !item.isLocked && !item.flags?.pf2e?.grantedBy
+		) ?? null;
 	}
 
 	/* -------------------------------------------- */
@@ -326,6 +367,13 @@ export class DyingAutomationTool {
 			await actor.decreaseCondition(DYING_SLUG, { forceRemove: true });
 			return true;
 		}
+		if (op === "removeUnconscious") {
+			if ((Number(actor.system?.attributes?.hp?.value) || 0) <= 0) return false;
+			const unconscious = this._standaloneUnconscious(actor);
+			if (!unconscious) return false;
+			await unconscious.delete();
+			return true;
+		}
 		return false;
 	}
 
@@ -412,6 +460,9 @@ export class DyingAutomationTool {
 		try {
 			if (userId !== game.user.id) return;
 			if (item.type !== "condition" || (item.slug ?? item.system?.slug) !== DYING_SLUG) return;
+			// Heroic Recovery: losing Dying this way grants no Wounded (Player Core p.412).
+			const heroic = this._noWoundedIds.delete(item.id);
+			if (heroic || options?.vibeNoWounded) return;
 			const actor = item.actor;
 			if (!actor?.isOfType?.("character")) return;
 			if (!actor.testUserPermission(game.user, "OWNER")) return;
@@ -422,5 +473,307 @@ export class DyingAutomationTool {
 		} catch (error) {
 			console.error(`${Manager.id} | dying-automation wounded follow-up failed`, error);
 		}
+	}
+
+	/* -------------------------------------------- */
+	/*  Recovery checks                             */
+	/* -------------------------------------------- */
+
+	/** A dying PC at 0 HP who still has to roll recovery checks. */
+	static _needsRecovery(actor) {
+		if (!actor?.isOfType?.("character")) return false;
+		if (actor.statuses?.has?.(DEAD_SLUG)) return false;
+		if (Number(actor.system?.attributes?.hp?.value) !== 0) return false;
+		return this._dyingValue(actor) > 0;
+	}
+
+	static _dyingValue(actor) {
+		const dying = actor?.getCondition?.(DYING_SLUG);
+		return Number(dying?.value ?? dying?.system?.value?.value) || 0;
+	}
+
+	static _heroPoints(actor) {
+		return Number(actor?.system?.resources?.heroPoints?.value) || 0;
+	}
+
+	/** What the recovery result has to undo on a Hero Point reroll. */
+	static _snapshot(actor) {
+		return {
+			dying: this._dyingValue(actor),
+			wounded: Number(actor.getCondition?.(WOUNDED_SLUG)?.value) || 0,
+			unconscious: !!this._standaloneUnconscious(actor),
+			dead: !!actor.statuses?.has?.(DEAD_SLUG)
+		};
+	}
+
+	/** Wait for Dice So Nice to show the roll (capped), so Dying never changes before the dice land. */
+	static async _waitForDice(message) {
+		const dice = game.dice3d;
+		if (!dice?.waitFor3DAnimationByMessageID || !message?.id) return;
+		await Promise.race([
+			Promise.resolve(dice.waitFor3DAnimationByMessageID(message.id)).catch(() => null),
+			new Promise((resolve) => setTimeout(resolve, DICE_WAIT_MS))
+		]);
+	}
+
+	/**
+	 * Every recovery check (sheet, Party Hub, auto roll, macros) is applied by
+	 * the client that rolled it - the same client the hook's userId names.
+	 * pf2e tags the roll with the `dying-recovery-check` domain (flat check).
+	 */
+	static _onCreateMessage(message, options, userId) {
+		try {
+			if (userId !== game.user.id) return;
+			const context = message?.flags?.pf2e?.context;
+			if (context?.type !== "flat-check" || !context.domains?.includes?.(RECOVERY_DOMAIN)) return;
+			const outcome = context.outcome;
+			if (!(outcome in RECOVERY_DELTA)) return;
+			const actor = message.actor;
+			if (!actor?.isOfType?.("character") || !actor.isOwner) return;
+			const entry = { actorUuid: actor.uuid, outcome, snapshot: null, done: null };
+			this._appliedRecovery.set(message.id, entry);
+			entry.done = this._handleRecovery(message, actor, entry, !!context.isReroll).catch((error) =>
+				console.error(`${Manager.id} | dying-automation: applying the recovery check failed`, error)
+			);
+		} catch (error) {
+			console.error(`${Manager.id} | dying-automation recovery handler failed`, error);
+		}
+	}
+
+	static async _handleRecovery(message, actor, entry, isReroll) {
+		await this._waitForDice(message);
+		if (isReroll) {
+			const pending = this._rerollPending.get(actor.uuid);
+			this._rerollPending.delete(actor.uuid);
+			if (pending && Date.now() - pending.time <= REROLL_WINDOW_MS) {
+				await pending.entry.done; // the first result may still be waiting for its dice
+				const first = pending.entry;
+				if (first.snapshot) {
+					entry.snapshot = first.snapshot;
+					if (first.outcome === entry.outcome) return; // kept result unchanged
+					console.log(`${Manager.id} | dying-automation: recovery reroll on ${actor.name} - ${first.outcome} → ${entry.outcome}`);
+					await this._restoreSnapshot(actor, first.snapshot);
+					await this._applyRecovery(actor, entry.outcome, first.snapshot.dying);
+					return;
+				}
+			} else {
+				// No first result from this client to undo (e.g. a reload in between): never apply twice.
+				console.log(`${Manager.id} | dying-automation: recovery reroll on ${actor.name} with no earlier result here - left manual`);
+				return;
+			}
+		}
+		if (!this._needsRecovery(actor)) return;
+		entry.snapshot = this._snapshot(actor);
+		await this._applyRecovery(actor, entry.outcome, entry.snapshot.dying);
+	}
+
+	/** The applied card was deleted: a Hero Point reroll card for it may follow (pf2e deletes, then re-posts). */
+	static _onDeleteMessage(message) {
+		const entry = this._appliedRecovery.get(message?.id);
+		if (!entry) return;
+		this._appliedRecovery.delete(message.id);
+		this._rerollPending.set(entry.actorUuid, { entry, time: Date.now() });
+	}
+
+	/**
+	 * Dying -2 / -1 / +1 / +2 from `base`, capped at the PC's max (the death
+	 * check on the Dying update kills them there). Reaching 0 removes Dying
+	 * (Wounded +1 via `_onDeleteItem`) and leaves the PC Unconscious.
+	 */
+	static async _applyRecovery(actor, outcome, base) {
+		const delta = RECOVERY_DELTA[outcome];
+		if (!delta) return;
+		if (Number(actor.system?.attributes?.hp?.value) !== 0) return;
+		const dying = actor.getCondition?.(DYING_SLUG);
+		if (!dying || dying.isLocked) return;
+		const target = Math.min(base + delta, Math.max(this._maxDying(actor), 1));
+		console.log(`${Manager.id} | dying-automation: recovery ${outcome} on ${actor.name} - Dying ${base} → ${Math.max(target, 0)}`);
+		if (target <= 0) {
+			await actor.deleteEmbeddedDocuments("Item", [dying.id]);
+			await this._ensureUnconscious(actor);
+			return;
+		}
+		if (target !== this._dyingValue(actor)) await dying.update({ "system.value.value": target });
+	}
+
+	/** Stable at 0 HP = Unconscious (Dying's own copy leaves with Dying; pf2e treats 0 HP with neither as dead). */
+	static async _ensureUnconscious(actor) {
+		const has = (actor.itemTypes?.condition ?? []).some((item) => (item.slug ?? item.system?.slug) === UNCONSCIOUS_SLUG);
+		if (!has) await actor.increaseCondition(UNCONSCIOUS_SLUG);
+	}
+
+	/** Undo a recovery result before the reroll's kept result is applied. */
+	static async _restoreSnapshot(actor, snapshot) {
+		if (!snapshot.dead && actor.statuses?.has?.(DEAD_SLUG)) {
+			await actor.toggleStatusEffect(DEAD_SLUG, { active: false });
+		}
+		const dying = actor.getCondition?.(DYING_SLUG);
+		if (dying) {
+			if (!dying.isLocked && this._dyingValue(actor) !== snapshot.dying) {
+				await dying.update({ "system.value.value": snapshot.dying });
+			}
+		} else if (snapshot.dying > 0) {
+			// Dying brings its own Unconscious back; drop the standalone one we added.
+			const unconscious = this._standaloneUnconscious(actor);
+			if (unconscious && !snapshot.unconscious) await unconscious.delete();
+			await actor.increaseCondition(DYING_SLUG, { value: snapshot.dying });
+		}
+		const wounded = actor.getCondition?.(WOUNDED_SLUG);
+		const woundedNow = Number(wounded?.value) || 0;
+		if (wounded && !wounded.isLocked && woundedNow !== snapshot.wounded) {
+			if (snapshot.wounded <= 0) await wounded.delete();
+			else await wounded.update({ "system.value.value": snapshot.wounded });
+		}
+	}
+
+	/* -------------------------------------------- */
+	/*  Turn start: auto roll / Heroic Recovery card */
+	/* -------------------------------------------- */
+
+	/**
+	 * Called by the Party Hub's "Auto roll recovery checks" (the owner's
+	 * client) at the start of a dying PC's turn: with Hero Points a card asks
+	 * Stabilize or Roll first, without them the check is rolled right away.
+	 */
+	static async startTurnRecovery(actor, combat, combatant) {
+		if (!actor?.isOwner || !this._needsRecovery(actor)) return;
+		const points = this._heroPoints(actor);
+		if (points > 0) {
+			await this._postPrompt(actor, combat, combatant, points);
+			return;
+		}
+		console.log(`${Manager.id} | dying-automation: auto-rolling the recovery check for ${actor.name}`);
+		await this._rollRecovery(actor);
+	}
+
+	/** pf2e's own recovery check (DC 10 + Dying, feats included). Flat checks never show a dialog. */
+	static _rollRecovery(actor) {
+		return actor.rollRecovery();
+	}
+
+	static async _postPrompt(actor, combat, combatant, points) {
+		const name = foundry.utils.escapeHTML(actor.name);
+		const text = Manager.localize("dyingAutomation.prompt.text", {
+			name,
+			dying: this._dyingValue(actor),
+			points
+		});
+		const content = `<div class="vibe-recovery-prompt">`
+			+ `<p style="margin:0 0 0.4rem;">${text}</p>`
+			+ `<div style="display:flex;gap:0.35rem;">`
+			+ `<button type="button" data-vibe-recovery="stabilize"><i class="fa-solid fa-circle-h"></i> ${Manager.localize("dyingAutomation.prompt.stabilize")}</button>`
+			+ `<button type="button" data-vibe-recovery="roll"><i class="fa-solid fa-dice-d20"></i> ${Manager.localize("dyingAutomation.prompt.roll")}</button>`
+			+ `</div></div>`;
+		await ChatMessage.create({
+			speaker: ChatMessage.getSpeaker({ actor, token: combatant?.token }),
+			content,
+			flags: {
+				[Manager.id]: {
+					actionTracker: { hide: true },
+					[PROMPT_FLAG]: {
+						actorUuid: actor.uuid,
+						combatId: combat?.id ?? null,
+						combatantId: combatant?.id ?? null,
+						round: combat?.round ?? null,
+						status: "pending"
+					}
+				}
+			}
+		});
+	}
+
+	/** The card's turn is still running (same combat, round and combatant). */
+	static _isPromptTurn(data) {
+		if (!data?.combatId) return true;
+		const combat = game.combats?.get(data.combatId);
+		return !!combat?.started && combat.round === data.round && combat.combatant?.id === data.combatantId;
+	}
+
+	/** Buttons work for the PC's owner and the GM, while the card is unanswered, during that turn. */
+	static _onRenderChatMessage(message, html) {
+		const data = message.getFlag?.(Manager.id, PROMPT_FLAG);
+		if (!data) return;
+		const root = html instanceof HTMLElement ? html : html?.[0];
+		const buttons = root?.querySelectorAll?.("button[data-vibe-recovery]");
+		if (!buttons?.length) return;
+		const actor = fromUuidSync(data.actorUuid);
+		const usable = data.status === "pending" && !!actor?.isOwner && this._isPromptTurn(data) && this._needsRecovery(actor);
+		for (const button of buttons) {
+			const action = button.dataset.vibeRecovery;
+			if (!usable || (action === "stabilize" && this._heroPoints(actor) <= 0)) {
+				button.disabled = true;
+				if (actor && !actor.isOwner) button.dataset.tooltip = Manager.localize("dyingAutomation.prompt.notOwner");
+				continue;
+			}
+			button.addEventListener("click", (event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				for (const other of buttons) other.disabled = true;
+				this._onPromptClick(message, action).catch((error) =>
+					console.error(`${Manager.id} | dying-automation: recovery card button failed`, error)
+				);
+			});
+		}
+	}
+
+	static async _onPromptClick(message, action) {
+		if (this._promptBusy.has(message.id)) return;
+		this._promptBusy.add(message.id);
+		try {
+			const data = game.messages.get(message.id)?.getFlag?.(Manager.id, PROMPT_FLAG);
+			if (!data || data.status !== "pending") return;
+			const actor = await fromUuid(data.actorUuid);
+			if (!actor?.isOwner) return;
+			if (!this._isPromptTurn(data)) {
+				ui.notifications.warn(Manager.localize("dyingAutomation.prompt.turnOver"));
+				return;
+			}
+			if (!this._needsRecovery(actor)) {
+				ui.notifications.info(Manager.localize("dyingAutomation.prompt.notDying", { name: actor.name }));
+				await this._closePrompt(message, Manager.localize("dyingAutomation.prompt.notDying", { name: foundry.utils.escapeHTML(actor.name) }));
+				return;
+			}
+			const name = foundry.utils.escapeHTML(actor.name);
+			if (action === "stabilize") {
+				const points = this._heroPoints(actor);
+				if (points <= 0) {
+					ui.notifications.warn(Manager.localize("dyingAutomation.prompt.noPoints", { name: actor.name }));
+					return;
+				}
+				await this._closePrompt(message, Manager.localize("dyingAutomation.prompt.stabilized", { name, points }));
+				await this._heroicRecovery(actor);
+				return;
+			}
+			await this._closePrompt(message, Manager.localize("dyingAutomation.prompt.rolled", { name }));
+			await this._rollRecovery(actor);
+		} finally {
+			this._promptBusy.delete(message.id);
+		}
+	}
+
+	/** Replace the buttons with what was chosen (author or GM; another owner leaves it as is). */
+	static async _closePrompt(message, text) {
+		const live = game.messages.get(message.id);
+		if (!live?.canUserModify?.(game.user, "update")) return;
+		await live.update({
+			content: `<div class="vibe-recovery-prompt"><p style="margin:0;">${text}</p></div>`,
+			[`flags.${Manager.id}.${PROMPT_FLAG}.status`]: "done"
+		});
+	}
+
+	/**
+	 * Heroic Recovery (Player Core p.412): spend ALL Hero Points, lose Dying
+	 * entirely without gaining Wounded (an existing Wounded stays), stabilize
+	 * at 0 HP - so Unconscious.
+	 */
+	static async _heroicRecovery(actor) {
+		await actor.updateResource("hero-points", 0);
+		const dying = actor.getCondition?.(DYING_SLUG);
+		if (dying && !dying.isLocked) {
+			this._noWoundedIds.add(dying.id);
+			await actor.deleteEmbeddedDocuments("Item", [dying.id], { vibeNoWounded: true });
+		}
+		await this._ensureUnconscious(actor);
+		console.log(`${Manager.id} | dying-automation: ${actor.name} used Heroic Recovery`);
 	}
 }

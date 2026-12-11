@@ -1,6 +1,7 @@
 import { Manager } from "../core/manager.js";
 import { rememberWindowPosition } from "../core/window-positions.js";
 import { ActionTrackerTool } from "./action-tracker.js";
+import { DyingAutomationTool } from "./dying-automation.js";
 
 const MODULE_ROOT = "modules/pf2e-vibemodulerp";
 const FLAG_KEY = "partyHub";
@@ -12,6 +13,19 @@ const SECTIONS = [
 	{ type: "reaction", titleKey: "reactions", emptyKey: "noReactions", icon: "systems/pf2e/icons/actions/Reaction.webp" },
 	{ type: "free", titleKey: "freeActions", emptyKey: "noFreeActions" }
 ];
+// Inventory "Create Item" panel: the item types the sheet's per-section "+"
+// buttons create (same list — no Shield, user choice), in the sheet's section
+// order, with the system's placeholder name key (PF2E.NewPlaceholders.<X>).
+const CREATE_ITEM_TYPES = ["weapon", "armor", "equipment", "consumable", "ammo", "treasure", "backpack"];
+const CREATE_ITEM_PLACEHOLDERS = {
+	weapon: "Weapon",
+	armor: "Armor",
+	equipment: "Equipment",
+	consumable: "Consumable",
+	ammo: "Ammo",
+	treasure: "Treasure",
+	backpack: "Backpack"
+};
 // Custom Actions section (end of the Actions tab): our own actions, shown to
 // every character that has `feat` (by slug — never an actor id, ids differ
 // between worlds). kind "meleeStrike" = one Strike with a held melee weapon
@@ -168,6 +182,16 @@ export class PartyHubTool {
 			default: false
 		},
 		{
+			// Players only: at the start of an assigned dying character's turn, roll
+			// the recovery check (or post the Heroic Recovery card when they have
+			// Hero Points). Results are applied by Dying Automation. Off by default.
+			key: "autoRecovery",
+			scope: "user",
+			config: false,
+			type: Boolean,
+			default: false
+		},
+		{
 			// Window width per layout ({single, double} px), per user: the hub
 			// narrows itself when only one character is assigned and widens
 			// again for two, each time back to the width last used for it.
@@ -266,6 +290,8 @@ export class PartyHubTool {
 			Hooks.on(hook, () => this._scheduleAutoInitiative());
 		}
 		this._scheduleAutoInitiative();
+		// Auto roll recovery checks (players only): start of an assigned dying character's turn.
+		Hooks.on("combatTurnChange", (combat, previous, current) => this._autoRecovery(combat, current));
 		console.log(`${Manager.id} | party-hub ready`);
 	}
 
@@ -417,7 +443,8 @@ export class PartyHubTool {
 			lockToggles: this._flagSetting("lockToggles"),
 			// GM clients never auto-roll: the checkbox is shown to them disabled and unticked.
 			autoInitiativeLocked: game.user.isGM,
-			autoRollInitiative: !game.user.isGM && this._flagSetting("autoRollInitiative")
+			autoRollInitiative: !game.user.isGM && this._flagSetting("autoRollInitiative"),
+			autoRecovery: !game.user.isGM && this._flagSetting("autoRecovery")
 		};
 	}
 
@@ -460,6 +487,9 @@ export class PartyHubTool {
 		if (el.autoRollInitiative && !el.autoRollInitiative.disabled) {
 			await game.settings.set(Manager.id, `${this.id}.autoRollInitiative`, !!el.autoRollInitiative.checked);
 			this._scheduleAutoInitiative(); // turned on mid-encounter → roll now
+		}
+		if (el.autoRecovery && !el.autoRecovery.disabled) {
+			await game.settings.set(Manager.id, `${this.id}.autoRecovery`, !!el.autoRecovery.checked);
 		}
 		this._setView("main");
 	}
@@ -1091,6 +1121,8 @@ export class PartyHubTool {
 			toggles,
 			// Native trade needs an owned character/NPC on this side.
 			canTrade: isInventory && this._canWrite(actor) && actor.isOfType("character", "npc"),
+			// One global "Create Item" button instead of the sheet's per-section "+".
+			canCreateItem: isInventory && this._canWrite(actor),
 			attacks,
 			showAttacks,
 			// Everything hidden → one "nothing here" line instead of a blank tab.
@@ -2162,7 +2194,37 @@ export class PartyHubTool {
 		this._sidePanels[side] = panel ?? null;
 		if (panel === "coins") this._coinDrafts[side] = this._newCoinDraft();
 		if (panel === "trade") (this._tradeDrafts ??= {})[side] = { target: "" };
+		if (panel === "create") (this._createDrafts ??= {})[side] ??= { type: CREATE_ITEM_TYPES[0] };
 		this._renderNow();
+	}
+
+	/* -------------------------------------------- */
+	/*  Create Item (one button for every section)  */
+	/* -------------------------------------------- */
+
+	/**
+	 * Port of the sheet's `create-item` handler (CharacterSheetPF2e #c) for the
+	 * inventory types: an item named like the system's placeholder
+	 * ("New Armor"…), created on the actor; then its sheet opens (user choice).
+	 * The panel closes BEFORE the await so live re-renders can't race it.
+	 */
+	static async _createItem(side) {
+		const actor = this._assignedActor(side);
+		const type = this._createDrafts?.[side]?.type;
+		this._setSidePanel(side, null);
+		if (!actor || !this._canWrite(actor) || !CREATE_ITEM_TYPES.includes(type)) return;
+		if (this._createBusy) return;
+		this._createBusy = true;
+		try {
+			const name = game.i18n.localize(`PF2E.NewPlaceholders.${CREATE_ITEM_PLACEHOLDERS[type]}`);
+			const [item] = (await actor.createEmbeddedDocuments("Item", [{ name, type }])) ?? [];
+			item?.sheet?.render(true);
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub create item failed`, error);
+			ui.notifications.error(error?.message ?? String(error));
+		} finally {
+			this._createBusy = false;
+		}
 	}
 
 	/* -------------------------------------------- */
@@ -2292,6 +2354,20 @@ export class PartyHubTool {
 				offlineTag: Manager.localize("partyHub.trade.offlineTag"),
 				partners: partners.map((p) => ({ ...p, selected: p.id === draft.target })),
 				canSubmit: partners.some((p) => p.id === draft.target && p.available)
+			};
+		}
+		if (panel === "create") {
+			const draft = ((this._createDrafts ??= {})[side] ??= { type: CREATE_ITEM_TYPES[0] });
+			return {
+				create: true,
+				title: Manager.localize("partyHub.createItem.title"),
+				prompt: Manager.localize("partyHub.createItem.prompt"),
+				submit: Manager.localize("partyHub.createItem.submit"),
+				types: CREATE_ITEM_TYPES.map((type) => ({
+					type,
+					label: game.i18n.localize(`TYPES.Item.${type}`),
+					selected: type === draft.type
+				}))
 			};
 		}
 		if (panel === "rest") {
@@ -2881,6 +2957,33 @@ export class PartyHubTool {
 		}
 	}
 
+	/* Auto roll recovery checks (setting `autoRecovery`, players only) ---------- */
+
+	/** `<combatId>:<round>:<combatantId>` turns already handled (the hook can repeat). */
+	static _recoveryDone = new Set();
+
+	/**
+	 * `combatTurnChange` fires on every client with `current` = the turn that
+	 * starts. If that combatant is one of this player's assigned characters and
+	 * is dying, Dying Automation rolls the recovery check or posts the Heroic
+	 * Recovery card. Works with the hub closed. GM clients never roll.
+	 */
+	static async _autoRecovery(combat, current) {
+		try {
+			if (game.user.isGM || !Manager.isEnabled(this.id) || !this._flagSetting("autoRecovery")) return;
+			if (!Manager.isEnabled(DyingAutomationTool.id) || !combat?.started) return;
+			const combatant = combat.combatants?.get(current?.combatantId);
+			const actor = combatant?.actor;
+			if (!actor || combatant.defeated || !actor.isOwner || !this._isAssigned(actor)) return;
+			const key = `${combat.id}:${combat.round}:${combatant.id}`;
+			if (this._recoveryDone.has(key)) return;
+			this._recoveryDone.add(key);
+			await DyingAutomationTool.startTurnRecovery(actor, combat, combatant);
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub auto recovery check failed`, error);
+		}
+	}
+
 	/** Sheet's `system.initiative.statistic` select. */
 	static async _setInitiativeStatistic(actor, value) {
 		if (!actor || !this._canWrite(actor)) return this._render();
@@ -2942,6 +3045,7 @@ export class PartyHubTool {
 			addCoins: game.i18n.localize("PF2E.AddCoinsTitle"),
 			removeCoins: game.i18n.localize("PF2E.RemoveCoinsTitle"),
 			requestTrade: game.i18n.localize("PF2E.TradeDialog.Request.MenuLabel"),
+			createItem: Manager.localize("partyHub.createItem.title"),
 			spellPreparation: game.i18n.localize("PF2E.ToggleSpellVisibilityTitle"),
 			coreSkills: game.i18n.localize("PF2E.CoreSkillsHeader"),
 			loreSkills: game.i18n.localize("PF2E.LoreSkillsHeader"),
@@ -3302,6 +3406,14 @@ class PartyHubWindow extends rememberWindowPosition(
 				event.preventDefault();
 				PartyHubTool._requestTrade(side);
 			});
+			// Create Item: the type pick lives in the draft (no re-render needed).
+			panelEl.querySelector("select[data-ph-create-type]")?.addEventListener("change", (event) => {
+				(PartyHubTool._createDrafts ??= {})[side] = { type: event.currentTarget.value };
+			});
+			panelEl.querySelector("[data-ph-create-submit]")?.addEventListener("click", (event) => {
+				event.preventDefault();
+				PartyHubTool._createItem(side);
+			});
 			panelEl.querySelectorAll("[data-ph-panel-back]").forEach((el) =>
 				el.addEventListener("click", () => PartyHubTool._setSidePanel(side, null))
 			);
@@ -3535,6 +3647,12 @@ class PartyHubWindow extends rememberWindowPosition(
 		root.querySelectorAll("[data-ph-trade-open]").forEach((btn) => {
 			const side = btn.closest("[data-side]")?.dataset.side;
 			btn.addEventListener("click", () => PartyHubTool._setSidePanel(side, "trade"));
+		});
+
+		// Inventory "Create Item" → that column's create panel.
+		root.querySelectorAll("[data-ph-create-open]").forEach((btn) => {
+			const side = btn.closest("[data-side]")?.dataset.side;
+			btn.addEventListener("click", () => PartyHubTool._setSidePanel(side, "create"));
 		});
 
 		// Per-column tab buttons (Actions | Inventory).
