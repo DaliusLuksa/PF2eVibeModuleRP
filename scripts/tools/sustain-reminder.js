@@ -664,8 +664,9 @@ export class SustainReminderTool {
 	 * counter. Stamping is independent of the `patchEffects` setting and only
 	 * happens while a combat is running - otherwise the start is unknown.
 	 */
-	static async _onCreateItem(item, data, options, userId) {
-		if (userId && userId !== game.user.id) return;
+	static async _onCreateItem(item, options, userId) {
+		// createItem passes (document, options, userId) - only the creating client patches.
+		if (userId !== game.user.id) return;
 		if (item.type !== "effect") return;
 		const spellName = this._spellNameFromEffect(item.name);
 		if (!spellName) return;

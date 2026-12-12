@@ -5,6 +5,8 @@ const SOCKET_EVENT = `module.${Manager.id}`;
 const SOCKET_ACTION_DELTA = "rollCounterDelta";
 const SOCKET_ACTION_CLEAR = "rollCounterClear";
 const MODULE_ROOT = "modules/pf2e-vibemodulerp";
+/** PF2e Utility Buttons (pf2e-flatcheck-helper): stores flat-check d20s only in message flags. */
+const FLATCHECK_MODULE = "pf2e-flatcheck-helper";
 
 /**
  * Roll Counter.
@@ -23,6 +25,14 @@ const MODULE_ROOT = "modules/pf2e-vibemodulerp";
  * persisted world-setting log with a timestamp, and broadcasts only the new
  * entries over the module socket so every player's window stays in sync.
  * Rerolls are counted as their own rolls.
+ *
+ * Concealed/Hidden flat checks from pf2e-flatcheck-helper never become
+ * `message.rolls` (the d20 is written only to
+ * `flags.pf2e-flatcheck-helper.flatchecks.<key>.roll`), so those flags are
+ * read on create (auto-roll) and on update (button click / reroll).
+ *
+ * A roll made by a GM for a character a player owns (automated saves from
+ * an area spell, GM-routed checks) is credited to that player.
  */
 export class RollCounterTool {
 	static id = "roll-counter";
@@ -74,6 +84,7 @@ export class RollCounterTool {
 		this._loadState();
 		if (game.user.isGM) {
 			Hooks.on("createChatMessage", this._onCreateChatMessage.bind(this));
+			Hooks.on("updateChatMessage", this._onUpdateChatMessage.bind(this));
 		}
 		console.debug(`${Manager.id} | roll-counter hooks installed`);
 	}
@@ -143,29 +154,91 @@ export class RollCounterTool {
 	static _onCreateChatMessage(message) {
 		if (!game.user.isGM) return;
 		if (!message?.author) return;
-		const inCombat = !!game.combat?.started;
-		const actorName = message.speakerActor?.name ?? message.speaker?.alias ?? "";
-		const type = message.flags?.pf2e?.context?.type ?? "";
-		const ts = message.timestamp ?? Date.now();
+		const roller = this._creditedUser(message.author, message);
+		const base = this._entryBase(message, roller);
 		const newEntries = [];
 		(message.rolls ?? []).forEach((roll, index) => {
 			const d20Faces = this._dieFaces(roll, 20);
 			const hasD20 = d20Faces.length > 0;
 			const faces = hasD20 ? d20Faces : this._dieFaces(roll, null);
 			faces.forEach((result, dieIndex) => {
-				newEntries.push({
-					id: `${message.id}:${index}:${dieIndex}`,
-					userId: message.author.id,
-					userName: message.author.name,
-					actorName,
-					type,
-					result,
-					nonD20: !hasD20,
-					inCombat,
-					ts
-				});
+				newEntries.push({ ...base, id: `${message.id}:${index}:${dieIndex}`, result, nonD20: !hasD20 });
 			});
 		});
+		// Flat checks auto-rolled while the message was being created. A
+		// revealed copy of a hidden roll carries flat checks that were already
+		// counted on its placeholder card, so skip those.
+		const fcFlags = message.flags?.[FLATCHECK_MODULE];
+		if (!fcFlags?.revealed) {
+			for (const [key, check] of Object.entries(fcFlags?.flatchecks ?? {})) {
+				const result = Number(check?.roll);
+				if (!Number.isFinite(result)) continue;
+				newEntries.push({ ...base, id: `${message.id}:fc:${key}`, type: "flat-check", result: this._clampFace(result), nonD20: false });
+			}
+		}
+		this._record(newEntries);
+	}
+
+	/**
+	 * Flat-check button clicks (and rerolls) only update the message's flags.
+	 * `updateChatMessage(message, change, options, userId)`: userId is the
+	 * client that clicked the button.
+	 */
+	static _onUpdateChatMessage(message, change, _options, userId) {
+		if (!game.user.isGM) return;
+		const changed = change?.flags?.[FLATCHECK_MODULE]?.flatchecks;
+		if (!changed || typeof changed !== "object") return;
+		const user = game.users.get(userId) ?? message.author;
+		if (!user) return;
+		const base = this._entryBase(message, this._creditedUser(user, message));
+		const newEntries = [];
+		for (const [key, check] of Object.entries(changed)) {
+			const result = Number(check?.roll);
+			if (!Number.isFinite(result)) continue;
+			const reroll = check?.reroll;
+			const id = reroll
+				? `${message.id}:fc:${key}:r:${reroll.oldRoll ?? ""}:${result}:${reroll.keep ?? ""}`
+				: `${message.id}:fc:${key}`;
+			newEntries.push({ ...base, id, type: "flat-check", result: this._clampFace(result), nonD20: false });
+		}
+		this._record(newEntries);
+	}
+
+	/** Shared entry fields for one message, credited to `roller`. */
+	static _entryBase(message, roller) {
+		return {
+			userId: roller.id,
+			userName: roller.name,
+			actorName: message.speakerActor?.name ?? message.speaker?.alias ?? "",
+			type: message.flags?.pf2e?.context?.type ?? "",
+			inCombat: !!game.combat?.started,
+			ts: message.timestamp ?? Date.now()
+		};
+	}
+
+	/**
+	 * Who the roll counts for. A GM rolling for a character a player owns
+	 * (automated area-spell saves, GM-routed checks) is credited to that
+	 * player: the user whose assigned character it is, else the first
+	 * non-GM owner. NPC rolls and player rolls keep the actual roller.
+	 */
+	static _creditedUser(user, message) {
+		if (!user?.isGM) return user;
+		const actor = message?.speakerActor ?? message?.actor ?? null;
+		if (!actor?.hasPlayerOwner) return user;
+		const players = game.users.filter((u) => !u.isGM);
+		const owner =
+			players.find((u) => u.character?.id === actor.id) ??
+			players.find((u) => actor.testUserPermission(u, "OWNER"));
+		return owner ?? user;
+	}
+
+	static _clampFace(value) {
+		return Math.min(Math.max(Math.trunc(Number(value)), 1), 20);
+	}
+
+	/** Append, broadcast, persist and redraw a batch of new entries. */
+	static _record(newEntries) {
 		if (!newEntries.length) return;
 		if (!this._appendEntries(newEntries)) return;
 		this._emitDelta(newEntries);

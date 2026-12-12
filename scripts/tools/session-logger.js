@@ -12,6 +12,8 @@ const PENDING_MAX_CHARS = 2 * 1024 * 1024;
 const LINE_MAX_CHARS = 8000;
 /** Event-loop lag probe interval. */
 const LAG_PROBE_MS = 1000;
+/** Stack frames kept for warnings and errors. */
+const CALLER_FRAMES = 8;
 const LEVELS = ["log", "info", "warn", "error", "debug", "trace"];
 
 /**
@@ -44,7 +46,10 @@ export class SessionLoggerTool {
 	static _dirReady = false;
 	static _sessionStamp = "";
 	static _startedAt = 0;
-	static _lag = { max: 0, sum: 0, n: 0, expected: 0 };
+	// Lag is only counted for ticks while the tab is visible (browsers slow down
+	// timers in background tabs, which would look like lag). ticks/hidden/focused
+	// count every tick of the minute for the hiddenPct / focusPct numbers.
+	static _lag = { max: 0, sum: 0, n: 0, expected: 0, ticks: 0, hidden: 0, focused: 0, wasVisible: true };
 
 	static init() {
 		try {
@@ -147,9 +152,36 @@ export class SessionLoggerTool {
 			`User: ${game.user?.name} (${game.user?.id})`,
 			`Foundry: ${game.version}  System: ${game.system?.id}@${game.system?.version}`,
 			`Browser: ${navigator.userAgent}`,
+			`Graphics: ${this._graphicsInfo()}`,
+			`Load time: ${(performance.now() / 1000).toFixed(1)} s from page open to ready`,
 			`Active modules (${mods.length}): ${mods.join(", ")}`,
 			"===================================="
 		].join("\n");
+	}
+
+	/**
+	 * GPU the canvas really runs on, read once from the existing canvas WebGL context
+	 * (no new context). Same method as Foundry's Support Details: Firefox only gives
+	 * gl.RENDERER (the debug extension is deprecated there), others the unmasked name.
+	 */
+	static _graphicsInfo() {
+		let mode = "?";
+		try {
+			const value = game.settings.get("core", "performanceMode");
+			mode = Object.entries(CONST.CANVAS_PERFORMANCE_MODES ?? {}).find(([, v]) => v === value)?.[0] ?? String(value);
+		} catch { /* ignore */ }
+		try {
+			const gl = canvas?.app?.renderer?.gl;
+			if (!gl) return `n/a (no canvas WebGL context)  performanceMode=${mode}`;
+			const ext = /Firefox\//.test(navigator.userAgent) ? null : gl.getExtension("WEBGL_debug_renderer_info");
+			const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+			const vendor = ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+			const software = /llvmpipe|softpipe|swiftshader|software|basic render/i.test(`${renderer} ${vendor}`);
+			const flag = software ? "  !! SOFTWARE RENDERING (no GPU acceleration)" : "";
+			return `${renderer} | ${vendor} | ${gl.getParameter(gl.VERSION)}  performanceMode=${mode}${flag}`;
+		} catch (err) {
+			return `n/a (${err?.message ?? err})  performanceMode=${mode}`;
+		}
 	}
 
 	/* ---------------------------------------------------------------- */
@@ -169,8 +201,8 @@ export class SessionLoggerTool {
 		}
 		let suffix = "";
 		if (level === "warn" || level === "error" || level === "trace") {
-			const caller = this._caller();
-			if (caller) suffix = `\n    at ${caller}`;
+			const frames = this._callerFrames();
+			if (frames.length) suffix = frames.map((f) => `\n    at ${f}`).join("");
 		}
 		this._push(level, text, suffix);
 	}
@@ -205,14 +237,21 @@ export class SessionLoggerTool {
 		}
 	}
 
-	/** First stack frame outside this file (the real caller of console.warn/error). */
-	static _caller() {
+	/**
+	 * The first CALLER_FRAMES stack frames outside this file (who called
+	 * console.warn/error, and who called them). One frame was not enough to find
+	 * the source of e.g. pf2e's "Failed to parse damage formula".
+	 */
+	static _callerFrames() {
 		const stack = new Error().stack?.split("\n") ?? [];
+		const frames = [];
 		for (const frame of stack.slice(1)) {
-			if (frame.includes("session-logger.js") || !frame.trim()) continue;
-			return frame.trim().replace(/^at\s+/, "");
+			const f = frame.trim();
+			if (!f || f.includes("session-logger.js") || f === "Error") continue;
+			frames.push(f.replace(/^at\s+/, ""));
+			if (frames.length >= CALLER_FRAMES) break;
 		}
-		return null;
+		return frames;
 	}
 
 	static _fmtArgs(args) {
@@ -279,13 +318,22 @@ export class SessionLoggerTool {
 	/** Event-loop lag = how late a 1 s timer fires. Works in every browser. */
 	static _startLagProbe() {
 		this._lag.expected = performance.now() + LAG_PROBE_MS;
+		this._lag.wasVisible = document.visibilityState === "visible";
 		this._lagTimer = setInterval(() => {
 			const now = performance.now();
 			const lag = Math.max(0, now - this._lag.expected);
 			this._lag.expected = now + LAG_PROBE_MS;
-			this._lag.max = Math.max(this._lag.max, lag);
-			this._lag.sum += lag;
-			this._lag.n++;
+			const visible = document.visibilityState === "visible";
+			this._lag.ticks++;
+			if (!visible) this._lag.hidden++;
+			if (document.hasFocus?.()) this._lag.focused++;
+			// Only a second that started AND ended with the tab visible is real lag.
+			if (visible && this._lag.wasVisible) {
+				this._lag.max = Math.max(this._lag.max, lag);
+				this._lag.sum += lag;
+				this._lag.n++;
+			}
+			this._lag.wasVisible = visible;
 		}, LAG_PROBE_MS);
 	}
 
@@ -303,8 +351,11 @@ export class SessionLoggerTool {
 			return m ? `${(m.usedJSHeapSize / 1048576).toFixed(1)}/${(m.jsHeapSizeLimit / 1048576).toFixed(0)}` : "n/a";
 		});
 		safe("fps", () => (canvas?.ready ? Math.round(canvas.app?.ticker?.FPS ?? 0) : "no-canvas"));
-		safe("lagAvgMs", () => (this._lag.n ? Math.round(this._lag.sum / this._lag.n) : 0));
-		safe("lagMaxMs", () => Math.round(this._lag.max));
+		safe("tab", () => `${document.visibilityState}${document.hasFocus?.() ? "+focused" : ""}`);
+		safe("hiddenPct", () => (this._lag.ticks ? Math.round((this._lag.hidden / this._lag.ticks) * 100) : 0));
+		safe("focusPct", () => (this._lag.ticks ? Math.round((this._lag.focused / this._lag.ticks) * 100) : 0));
+		safe("lagAvgMs", () => (this._lag.n ? Math.round(this._lag.sum / this._lag.n) : "hidden"));
+		safe("lagMaxMs", () => (this._lag.n ? Math.round(this._lag.max) : "hidden"));
 		safe("domNodes", () => document.getElementsByTagName("*").length);
 		safe("chatMsgs", () => game.messages?.size);
 		safe("chatRendered", () => document.querySelectorAll("#chat .chat-message, #chat-log .chat-message").length);
@@ -323,6 +374,9 @@ export class SessionLoggerTool {
 		this._lag.max = 0;
 		this._lag.sum = 0;
 		this._lag.n = 0;
+		this._lag.ticks = 0;
+		this._lag.hidden = 0;
+		this._lag.focused = 0;
 		return `[PERF] ${parts.join(" ")}`;
 	}
 

@@ -818,6 +818,21 @@
       "detailTwoHanded": "Failure effect: damage equal to the number of weapon damage dice ({dice}) + 2 (weapon held in two hands).",
       "cardFailed": "Advantageous Assault: could not post the failure damage for {name} - see the console (F12)."
     },
+    "chatPrune": {
+      "title": "Prune chat history",
+      "keepLabel": "Messages to keep (newest):",
+      "summary": "{remove} of {total} messages will be deleted; the newest {keep} stay.",
+      "warning": "Deleted messages are gone for everyone and cannot be restored.",
+      "invalid": "Enter a whole number of messages to keep (0 or more).",
+      "delete": "Delete",
+      "cancel": "Cancel",
+      "nothing": "Nothing to delete - the chat already has that many messages or fewer.",
+      "progress": "Deleting chat messages… {done} / {total}",
+      "done": "Deleted {count} chat messages. {keep} messages remain.",
+      "failed": "Deleting chat messages stopped after {done} of {total}. See the console for the error.",
+      "gmOnly": "Only the GM can prune the chat history.",
+      "busy": "Chat messages are already being deleted."
+    },
     "proneReminder": {
       "text": "I have fallen and I can't get up!",
       "button": "Get Up!",
@@ -914,7 +929,8 @@
         "activation-toggles": "Activation Toggles settings",
         "prone-reminder": "Prone Reminder settings",
         "bestiary-fixes": "Bestiary Tracking settings",
-        "session-logger": "Session Log settings"
+        "session-logger": "Session Log settings",
+        "chat-prune": "Chat History settings"
       },
       "frightened-decay": {
         "enabled": {
@@ -1298,6 +1314,23 @@
         "enabled": {
           "name": "Enable [Vibed] Recall Knowledge",
           "hint": "Recall Knowledge for PF2E Bestiary Tracking (Quick Actions or the VibeModuleRP Macros compendium). Target ONE creature in the Bestiary (with Bestiary Tracking fixes on, a missing creature is added automatically) and pick one thing to ask about (or Custom); its name is revealed automatically. The GM gets a GM-only card with the same tables as the Workbench Recall_Knowledge macro plus this character's attempt count and the results for this attempt, and decides in a popup what to reveal. Clear count on the card resets the count. A revealed immunity, weakness or resistance is always revealed whole (value and exceptions too), however it is revealed."
+        }
+      },
+      "perf-optim-setting-cache": {
+        "enabled": {
+          "name": "Speed up Prime Performance (cache render scale)",
+          "hint": "Prime Performance reads its render-scale setting many times every frame, and each read in Foundry v14 rebuilds the whole setting. This remembers the value and refreshes it whenever the setting changes. Only active when Prime Performance is enabled; turning it off restores the original behavior."
+        }
+      },
+      "chat-prune": {
+        "enabled": {
+          "name": "Enable Prune chat history button",
+          "hint": "Adds a GM-only \"Prune chat history\" button at the top of these settings. It permanently deletes every chat message except the newest ones you choose to keep (default 100), for everyone. Chat Log Prune only hides old messages from the chat panel; this removes them from the world, so it loads faster."
+        },
+        "menu": {
+          "name": "Prune chat history",
+          "label": "Prune chat history",
+          "hint": "Permanently delete all chat messages except the newest ones (you choose how many before anything is deleted)."
         }
       },
       "session-logger": {
