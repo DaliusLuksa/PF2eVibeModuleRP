@@ -893,7 +893,6 @@
         "hide-cursor": "Invisibility settings",
         "invisible-token": "Invisibility settings",
         "spell-shield": "Spell Shield settings",
-        "attribute-roll": "Attribute Roll settings",
         "volume-persistence": "Volume Persistence settings",
         "sustain-reminder": "Sustain Reminder settings",
         "effect-animation": "Effect Animation settings",
@@ -970,6 +969,18 @@
         "enabled": {
           "name": "Enable Cinder Swarm Effect Links",
           "hint": "Adds quick links to 'Spell Effect: Cinder Swarm (Fire Ants)' and '(Fireflies)' to every copy of the Cinder Swarm spell, before the Heightened line. Drag the variant you cast from the spell's chat card onto the target (players can drop it on enemies; a GM applies it for them): it shows a 5-foot aura, and the Effect Automator then rolls the save for the target and every enemy of the caster in the aura, applies the Fireflies conditions (Dazzled / Blinded / 24-hour blind immunity, incapacitation included) and finally rolls the spell's damage once and applies it by each save. This repeats on the first Sustain each round. Needs the Effect Automator and Sustain reminder."
+        }
+      },
+      "quantic-dampening": {
+        "enabled": {
+          "name": "Enable Quantic Dampening Effect Link",
+          "hint": "Adds a quick link to 'Spell Effect: Quantic Dampening' to every copy of the Quantic Dampening spell, before the Heightened line. Drag it from the spell's chat card onto the caster: it shows the spell's emanation as an aura (15 feet, 30 feet when heightened to 8th rank). The aura is visual only for now."
+        }
+      },
+      "chosen-gravity": {
+        "enabled": {
+          "name": "Enable Chosen Gravity Effect Link",
+          "hint": "Adds a quick link to 'Spell Effect: Chosen Gravity' to every copy of the Chosen Gravity spell, before the Heightened line. Drag it from the spell's chat card onto the target: it tracks the 1-minute duration and gives a +1 status bonus to saving throws and Fortitude DC against forced movement (Shove, Reposition and anything tagged as forced movement). The heightened 1-hour duration must be set by hand."
         }
       },
       "clear-turn-targets": {
@@ -1148,12 +1159,6 @@
         "enabled": {
           "name": "Enable Spell Shield HP Tracking",
           "hint": "Tracks the HP of spell-effect shields (such as Fire Shield), displays the current HP in the character sheet, lets blocking damage reduce it, and ends the effect when the shield is destroyed."
-        }
-      },
-      "attribute-roll": {
-        "enabled": {
-          "name": "Enable Direct Attribute Rolls",
-          "hint": "Adds a d20 button to each attribute on character sheets. Click to roll that attribute's check (Shift-click for the check dialog with fortune/misfortune and bonuses, Ctrl/Cmd-click for a blind roll when GM)."
         }
       },
       "volume-persistence": {

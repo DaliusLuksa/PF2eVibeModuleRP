@@ -114,6 +114,17 @@
   font-weight: bold;
 }
 
+/* Same font/size as the rest of the meter (checked via computed styles);
+   bright shades so the colored digit doesn't look smaller than the white
+   ones on the dark window background. */
+.at-max-up {
+  color: #7ee787;
+}
+
+.at-max-down {
+  color: #ff8a80;
+}
+
 .at-sep {
   color: var(--color-text-light-6);
   margin-inline: 0.1em;

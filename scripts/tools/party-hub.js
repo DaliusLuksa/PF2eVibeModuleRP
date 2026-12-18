@@ -2873,7 +2873,7 @@ export class PartyHubTool {
 
 	/**
 	 * Attribute check (Strength … Charisma) through pf2e's own exported check
-	 * pipeline — NOT the attribute-roll tool (user rule: it may be removed).
+	 * pipeline (the old attribute-roll sheet tool has been removed).
 	 * pf2e has no attribute Statistic, so a CheckModifier is built from the
 	 * prepared modifier, and `game.pf2e.Check.roll` makes the native card:
 	 * same roll params as every hub roll (shift = check dialog, ctrl = secret).
@@ -3467,7 +3467,7 @@ class PartyHubWindow extends rememberWindowPosition(
 						input.blur();
 					}
 				});
-			// Attribute d20 / modifier → native attribute check (own code, no attribute-roll tool).
+			// Attribute d20 / modifier → native attribute check (own code).
 			block.querySelectorAll("[data-ph-attr-roll]").forEach((el) =>
 				el.addEventListener("click", (event) => PartyHubTool._rollAttribute(actor, event, el.dataset.phAttrRoll))
 			);

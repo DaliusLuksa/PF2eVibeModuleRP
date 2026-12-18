@@ -200,7 +200,7 @@ export class ActionTrackerTool {
 			combatantName: combatant?.name ?? "",
 			combatantImg: combatant?.actor?.img ?? combatant?.img ?? "",
 			round,
-			max: Number(Manager.setting(this.id, "actionsPerTurn")) || 3,
+			max: this._turnActions(combatant),
 			used: 0,
 			entries: [],
 			movement: null,
@@ -216,6 +216,35 @@ export class ActionTrackerTool {
 			hideAll: this._state.hideAll ?? false,
 			disabled: this._state.disabled ?? false
 		};
+	}
+
+	/** Base actions per turn from the setting (default 3). */
+	static _baseActions() {
+		return Number(Manager.setting(this.id, "actionsPerTurn")) || 3;
+	}
+
+	/**
+	 * Actions the combatant gets this turn, read ONCE at turn start (user rule:
+	 * no mid-turn updates). Base + 1 if Quickened (any source - Haste grants it
+	 * in memory), minus the actions lost to Stunned/Slowed. Player Core p.446:
+	 * "Stunned overrides slowed" and actions lost to stunned count toward those
+	 * lost to slowed, so the loss is max(stunned, slowed), never the sum.
+	 * Stunned without a value (a duration) loses every action. Uses the
+	 * token's own actor so unlinked tokens read their own conditions.
+	 */
+	static _turnActions(combatant) {
+		const base = this._baseActions();
+		const conditions = combatant?.actor?.itemTypes?.condition ?? [];
+		let quickened = false;
+		let slowed = 0;
+		let stunned = 0;
+		for (const c of conditions) {
+			if (c.slug === "quickened") quickened = true;
+			else if (c.slug === "slowed") slowed = Math.max(slowed, Number(c.value) || 0);
+			else if (c.slug === "stunned") stunned = Math.max(stunned, Number(c.value) || Infinity);
+		}
+		const total = base + (quickened ? 1 : 0);
+		return Math.max(0, total - Math.min(total, Math.max(slowed, stunned)));
 	}
 
 	/** Resolve the combatant's underlying world actor (linked or unlinked token)
@@ -1128,6 +1157,8 @@ export class ActionTrackerTool {
 			round: s.round,
 			used: s.used,
 			max: s.max,
+			// Green above the base actions (Quickened), red below (Slowed/Stunned).
+			maxClass: s.max > this._baseActions() ? "at-max-up" : s.max < this._baseActions() ? "at-max-down" : "",
 			remaining: Math.max(0, s.max - s.used),
 			entries: s.entries,
 			isGM: game.user.isGM,

@@ -5,7 +5,6 @@ import { CalmEffectsTool } from "./tools/calm-effects.js";
 import { HideCursorTool } from "./tools/hide-cursor.js";
 import { InvisibleTokenTool } from "./tools/invisible-token.js";
 import { SpellShieldTrackerTool } from "./tools/spell-shield-tracker.js";
-import { AttributeRollTool } from "./tools/attribute-roll.js";
 import { VolumePersistenceTool } from "./tools/volume-persistence.js";
 import { SustainReminderTool } from "./tools/sustain-reminder.js";
 import { EffectAnimationTool } from "./tools/effect-animation.js";
@@ -18,6 +17,8 @@ import { ShatteringGemTool } from "./tools/shattering-gem.js";
 import { LaughingFitTool } from "./tools/laughing-fit.js";
 import { BlurTool } from "./tools/blur.js";
 import { CinderSwarmTool } from "./tools/cinder-swarm.js";
+import { QuanticDampeningTool } from "./tools/quantic-dampening.js";
+import { ChosenGravityTool } from "./tools/chosen-gravity.js";
 import { AreaEffectsTool } from "./tools/area-effects.js";
 import { FeatureHubTool } from "./tools/feature-hub.js";
 import { EffectAutomatorTool } from "./tools/effect-automator.js";
@@ -58,7 +59,7 @@ import { installShieldBashAlterationFix } from "./core/shield-bash-alteration-fi
 
 Hooks.once("init", () => {
 	installShieldBashAlterationFix();
-	Manager.register(TemplateEffectsTool).register(ShieldedArmTool).register(CalmEffectsTool).register(InvisibleTokenTool).register(HideCursorTool).register(SpellShieldTrackerTool).register(AttributeRollTool).register(VolumePersistenceTool).register(SustainReminderTool).register(EffectAnimationTool).register(ActionTrackerTool).register(RollCounterTool).register(ClearTurnTargetsTool).register(FrightenedDecayTool).register(DyingAutomationTool).register(ShatteringGemTool).register(LaughingFitTool).register(BlurTool).register(CinderSwarmTool).register(AreaEffectsTool).register(FeatureHubTool).register(EffectAutomatorTool).register(LightTetherTool).register(FlankingOffGuardTool).register(HandlebarsFixTool).register(InstantHiddenRollsTool).register(MonkFlurryTool).register(CalendariaCombatClockTool).register(TimedRegenerationTool).register(TraitPropagationTool).register(RangerHubTool).register(RangerFlurryTool).register(RangerHuntPreyTool).register(QuickActionsTool).register(GuardianStancesTool).register(TreatWoundsTool).register(PartyHubTool).register(EarnIncomeTool).register(LootDistributorTool).register(DualShieldsTool).register(IdentifyItemTool).register(RecallKnowledgeTool).register(ExploitVulnBestiaryTool).register(SequencerMacroFixTool).register(DemoralizeTool).register(JobBoardTool).register(AdvantageousAssaultTool).register(SpellshapeTool).register(ActivationTogglesTool).register(DetachButtonTool).register(ProneReminderTool).register(BestiaryFixesTool).register(SessionLoggerTool).register(ChatPruneTool).register(PerfOptimSettingCacheTool).registerSettings();
+	Manager.register(TemplateEffectsTool).register(ShieldedArmTool).register(CalmEffectsTool).register(InvisibleTokenTool).register(HideCursorTool).register(SpellShieldTrackerTool).register(VolumePersistenceTool).register(SustainReminderTool).register(EffectAnimationTool).register(ActionTrackerTool).register(RollCounterTool).register(ClearTurnTargetsTool).register(FrightenedDecayTool).register(DyingAutomationTool).register(ShatteringGemTool).register(LaughingFitTool).register(BlurTool).register(CinderSwarmTool).register(QuanticDampeningTool).register(ChosenGravityTool).register(AreaEffectsTool).register(FeatureHubTool).register(EffectAutomatorTool).register(LightTetherTool).register(FlankingOffGuardTool).register(HandlebarsFixTool).register(InstantHiddenRollsTool).register(MonkFlurryTool).register(CalendariaCombatClockTool).register(TimedRegenerationTool).register(TraitPropagationTool).register(RangerHubTool).register(RangerFlurryTool).register(RangerHuntPreyTool).register(QuickActionsTool).register(GuardianStancesTool).register(TreatWoundsTool).register(PartyHubTool).register(EarnIncomeTool).register(LootDistributorTool).register(DualShieldsTool).register(IdentifyItemTool).register(RecallKnowledgeTool).register(ExploitVulnBestiaryTool).register(SequencerMacroFixTool).register(DemoralizeTool).register(JobBoardTool).register(AdvantageousAssaultTool).register(SpellshapeTool).register(ActivationTogglesTool).register(DetachButtonTool).register(ProneReminderTool).register(BestiaryFixesTool).register(SessionLoggerTool).register(ChatPruneTool).register(PerfOptimSettingCacheTool).registerSettings();
 	Manager.initialize();
 	Manager.boot();
 });

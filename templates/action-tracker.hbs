@@ -38,7 +38,7 @@
         <div class="at-meter">
             <span class="at-used">{{used}}</span>
             <span class="at-sep">/</span>
-            <span class="at-max">{{max}}</span>
+            <span class="at-max {{maxClass}}">{{max}}</span>
         </div>
         <div class="at-remaining">{{@root.i18n 'remaining'}} {{remaining}}</div>
         {{#if isGM}}
