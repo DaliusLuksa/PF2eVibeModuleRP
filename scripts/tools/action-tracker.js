@@ -7,6 +7,8 @@ const SOCKET_ACTION_SUPPRESS = "actionTrackerSuppress";
 const SOCKET_ACTION_SUPPRESS_RESULT = "actionTrackerSuppressResult";
 const SOCKET_ACTION_LOG_EXTERNAL = "actionTrackerLogExternal";
 const SOCKET_ACTION_LOG_EXTERNAL_RESULT = "actionTrackerLogExternalResult";
+const SOCKET_ACTION_FREE_FOLLOW_UP = "actionTrackerFreeFollowUp";
+const SOCKET_ACTION_FREE_FOLLOW_UP_RESULT = "actionTrackerFreeFollowUpResult";
 const MODULE_ROOT = "modules/pf2e-vibemodulerp";
 const SUPPRESSION_TIMEOUT_MS = 15000;
 const SUPPRESS_ACK_TIMEOUT_MS = 5000;
@@ -86,6 +88,11 @@ export class ActionTrackerTool {
 	static _suppressions = new Map();
 	static _pendingSuppress = new Map();
 	static _pendingLogExternal = new Map();
+	static _pendingFreeFollowUp = new Map();
+	/** Free follow-ups: actorUuid -> [action slug, ...]. The next check of that
+	 *  action (`action:<slug>` in context.options) this turn is logged as 0-cost.
+	 *  Unlike suppressions these have no timer: they last until the turn changes. */
+	static _freeFollowUps = new Map();
 
 	/** Chat message context types that never cost actions. `self-effect` is NOT
 	 * here: it is handled explicitly in `_onCreateChatMessage` (Apply Effect). */
@@ -113,7 +120,8 @@ export class ActionTrackerTool {
 			api.actionTracker = {
 				suppressNext: (...args) => this.suppressNext(...args),
 				logExternal: (...args) => this.logExternal(...args),
-				logAndSuppress: (...args) => this.logAndSuppress(...args)
+				logAndSuppress: (...args) => this.logAndSuppress(...args),
+				grantFreeFollowUp: (...args) => this.grantFreeFollowUp(...args)
 			};
 		} catch {}
 	}
@@ -124,7 +132,8 @@ export class ActionTrackerTool {
 			api.actionTracker ??= {
 				suppressNext: (...args) => this.suppressNext(...args),
 				logExternal: (...args) => this.logExternal(...args),
-				logAndSuppress: (...args) => this.logAndSuppress(...args)
+				logAndSuppress: (...args) => this.logAndSuppress(...args),
+				grantFreeFollowUp: (...args) => this.grantFreeFollowUp(...args)
 			};
 		} catch {}
 		game.socket.on(SOCKET_EVENT, this._onSocketMessage.bind(this));
@@ -192,6 +201,7 @@ export class ActionTrackerTool {
 		// Suppression windows are per-turn; discard stale counters
 		for (const v of this._suppressions.values()) if (v.timer) clearTimeout(v.timer);
 		this._suppressions.clear();
+		this._freeFollowUps.clear();
 		const actor = this._combatantActor(combatant);
 		this._state = {
 			active: true,
@@ -324,7 +334,7 @@ export class ActionTrackerTool {
 		// `hide` -> skip entirely. Checked before normal cost logic.
 		const suppression = this._consumeSuppression(speaker.uuid, type);
 		if (suppression === "hide") return;
-		const freeViaSuppression = suppression === "free" || !!trackerFlag?.free;
+		let freeViaSuppression = suppression === "free" || !!trackerFlag?.free;
 
 		// pf2e `treatWoundsMacroCallback`Posts the healing roll as a separate
 		// ChatMessage that **copies** the original `context` (so it still looks
@@ -332,6 +342,10 @@ export class ActionTrackerTool {
 		// parent check's id. That copy must not be counted as a second action —
 		// otherwise Battle Medicine / Treat Wounds logs 2× Medicine.
 		if (flags.origin?.messageId) return;
+
+		// Free follow-up granted earlier this turn (e.g. the Trip after a
+		// successful Slam Dunk Strike): the next check of that action is 0-cost.
+		if (!freeViaSuppression && this._consumeFreeFollowUp(speaker.uuid, type, context.options)) freeViaSuppression = true;
 
 		// "Apply Effect" cards (e.g. Raise a Shield, Channel Elements): the card
 		// identifies its action/feat item via context.item and has no origin, and
@@ -938,6 +952,52 @@ export class ActionTrackerTool {
 		if (suppress && (suppress.hide || suppress.free)) await this.suppressNext(actor, suppress);
 	}
 
+	/**
+	 * Make `actor`'s next check of `action` (an action slug, e.g. "trip") this
+	 * turn free (0 cost, still shown). Matched by `action:<slug>` in the check's
+	 * `context.options` (skill/perception checks only). Lasts until the turn
+	 * changes, no timer: e.g. Slam Dunk grants it on a hit, and the damage roll
+	 * comes before the Trip. GM-routed like the suppression API.
+	 */
+	static async grantFreeFollowUp(actor, { action } = {}) {
+		const actorUuid = this._normalizeActorUuid(actor);
+		const slug = String(action ?? "").trim();
+		if (!actorUuid || !slug) return;
+		if (game.user.isGM) {
+			this._addFreeFollowUp(actorUuid, slug);
+			return;
+		}
+		const gm = game.users.find((u) => u.isGM && u.active);
+		if (!gm) return;
+		const requestId = foundry.utils.randomID();
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => { this._pendingFreeFollowUp.delete(requestId); resolve(false); }, SUPPRESS_ACK_TIMEOUT_MS);
+			this._pendingFreeFollowUp.set(requestId, { resolve, timer });
+			game.socket.emit(SOCKET_EVENT, { action: SOCKET_ACTION_FREE_FOLLOW_UP, requestId, actorUuid, slug }, { recipients: [gm.id] });
+		});
+	}
+
+	static _addFreeFollowUp(actorUuid, slug) {
+		if (!this._state.active || this._state.disabled) return;
+		const list = this._freeFollowUps.get(actorUuid) ?? [];
+		list.push(slug);
+		this._freeFollowUps.set(actorUuid, list);
+		console.log(`${Manager.id} | action-tracker: next "${slug}" is free this turn for ${actorUuid}`);
+	}
+
+	/** True (and consumed) when this check is a granted free follow-up. */
+	static _consumeFreeFollowUp(actorUuid, type, options) {
+		const list = this._freeFollowUps.get(actorUuid);
+		if (!list?.length) return false;
+		if (type !== "skill-check" && type !== "perception-check") return false;
+		const opts = Array.isArray(options) || options instanceof Set ? [...options].map(String) : [];
+		const index = list.findIndex((slug) => opts.includes(`action:${slug}`));
+		if (index < 0) return false;
+		list.splice(index, 1);
+		if (!list.length) this._freeFollowUps.delete(actorUuid);
+		return true;
+	}
+
 	static _normalizeActorUuid(actor) {
 		if (!actor) return null;
 		if (typeof actor === "string") return actor;
@@ -1097,6 +1157,19 @@ export class ActionTrackerTool {
 			if (data.action === SOCKET_ACTION_LOG_EXTERNAL_RESULT) {
 				const p = this._pendingLogExternal.get(data.requestId);
 				if (p) { clearTimeout(p.timer); this._pendingLogExternal.delete(data.requestId); p.resolve(true); }
+				return;
+			}
+			// Player -> GM: grant a free follow-up action (e.g. Trip after Slam Dunk)
+			if (data.action === SOCKET_ACTION_FREE_FOLLOW_UP) {
+				if (!game.user.isGM) return;
+				const { requestId, actorUuid, slug } = data;
+				if (actorUuid && slug) this._addFreeFollowUp(actorUuid, String(slug));
+				if (requestId) game.socket.emit(SOCKET_EVENT, { action: SOCKET_ACTION_FREE_FOLLOW_UP_RESULT, requestId, ok: true }, { recipients: [userId] });
+				return;
+			}
+			if (data.action === SOCKET_ACTION_FREE_FOLLOW_UP_RESULT) {
+				const p = this._pendingFreeFollowUp.get(data.requestId);
+				if (p) { clearTimeout(p.timer); this._pendingFreeFollowUp.delete(data.requestId); p.resolve(true); }
 				return;
 			}
 			// Player -> GM: install a suppression window

@@ -251,10 +251,9 @@ export class TemplateEffectsTool {
 
 		const effectName = `Spell Effect: ${item.name}`;
 		const found = await this._findEffectItem(effectName);
-		if (!found) {
-			ui.notifications.warn(Manager.localize("autoApply.notFound", { name: effectName }));
-			return;
-		}
+		// Most spells have no matching "Spell Effect: <name>" item, so a miss is
+		// the normal case: skip silently (user rule 2026-12-19, no warning).
+		if (!found) return;
 
 		// Creating an item inside an actor requires OWNER permission on that actor
 		// (core item #canCreate: embedded items test OWNER on the parent). A player

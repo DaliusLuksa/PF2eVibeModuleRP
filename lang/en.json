@@ -14,7 +14,6 @@
       "cancel": "Cancel"
     },
     "autoApply": {
-      "notFound": "No item named \"{name}\" was found in your compendiums. The spell effect was not applied.",
       "applied": "Applied \"{name}\" to {count} target(s).",
       "gmApplied": "Applied \"{name}\" to {count} target(s) ({gm} of them through the GM).",
       "failed": "Could not apply \"{name}\" to {count} target(s). Check the console (F12) for details.",
@@ -204,6 +203,15 @@
       "triggerMarkerApplied": "Marker applied (kept)",
       "triggerAreaPlaced": "Area placed",
       "triggerSustained": "Sustained (first each turn)",
+      "triggerCasterTurnStart": "Caster's turn start (affliction stages)",
+      "afflictionStageLabel": "Stage {stage}",
+      "afflictionDuplicate": "{name} is already cursed with {curse}. The new effect was not added.",
+      "afflictionNoCaster": "{name} has no caster (dropped from the compendium?), so its recovery saves won't be rolled automatically. Drag it from the spell's chat card instead.",
+      "afflictionRecovered": "<p>{name} recovered from <strong>{curse}</strong>.</p>",
+      "afflictionLocked": "<p><strong>{curse}: stage {stage}</strong></p><p>{name} reached the final stage. Recovery saves stop.</p>",
+      "afflictionLockedSpawn": "<p><strong>{curse}: stage {stage}</strong></p><p>{name}'s shadow detaches as an independent creature. Spawn a {creature} on this scene: it is linked to the curse automatically, and the curse ends when it dies or its token is removed. Recovery saves stop until then.</p>",
+      "afflictionLinked": "<p>{creature} is now linked to <strong>{curse}</strong> on {name}.</p>",
+      "afflictionEnded": "<p>{creature} is gone: <strong>{curse}</strong> on {name} ends.</p>",
       "replacePrevious": "Replace previous result",
       "replacePreviousHint": "Before applying a new result, remove this rule's earlier results (from the same caster) from the creature.",
       "expireAtCasterTurn": "Remove results at caster's next turn",
@@ -812,6 +820,12 @@
         "failed": "[Vibed] Demoralize failed - see the console (F12)."
       }
     },
+    "bonMot": {
+      "needTarget": "Bon Mot: target exactly one creature first.",
+      "notEnemy": "Bon Mot: {name} is not an enemy - target a foe.",
+      "noToken": "Bon Mot: {name} has no token on this scene.",
+      "outOfRange": "Bon Mot: {name} is {distance} ft away - it must be within {range} feet."
+    },
     "advantageousAssault": {
       "cardTitle": "Damage Roll: Advantageous Assault",
       "detail": "Failure effect: damage equal to the number of weapon damage dice ({dice}).",
@@ -905,6 +919,7 @@
         "effect-automator": "Effect Automator settings",
         "frightened-decay": "Frightened Decay settings",
         "dying-automation": "Dying Automation settings",
+        "persistent-damage": "Persistent Damage settings",
         "light-tether": "Light Tether settings",
         "flanking-offguard": "Flanking settings",
         "monk-flurry": "Monk Flurry settings",
@@ -926,7 +941,9 @@
         "advantageous-assault": "Advantageous Assault settings",
         "spellshape": "Spellshape settings",
         "activation-toggles": "Activation Toggles settings",
+        "bon-mot": "Bon Mot settings",
         "prone-reminder": "Prone Reminder settings",
+        "spell-recognition": "Spell Recognition settings",
         "bestiary-fixes": "Bestiary Tracking settings",
         "session-logger": "Session Log settings",
         "chat-prune": "Chat History settings"
@@ -935,6 +952,12 @@
         "enabled": {
           "name": "Enable Auto-Decrease Frightened at Turn End",
           "hint": "When a combatant's turn ends, their Frightened value decreases by 1 automatically (the condition is removed at 0), as the rules text promises. Feats that reduce Frightened faster (Dwarven Doughtiness, Calm and Centered) decrease it by 2. Applied by the GM's client for every combatant, including player characters."
+        }
+      },
+      "persistent-damage": {
+        "enabled": {
+          "name": "Enable Persistent Damage Automation",
+          "hint": "In combat only. When a creature's turn ends, the persistent damage cards the system rolls are applied automatically (resistances, weaknesses and immunities included; several damage types become one hit with one Undo card), then a recovery flat check is rolled for each condition at its own DC (normally 15), removing it on a success. No recovery checks are rolled if the damage kills the creature. Works for player characters and NPCs, run by the GM's client. Outside combat nothing is automated."
         }
       },
       "dying-automation": {
@@ -957,6 +980,12 @@
         "enabled": {
           "name": "Enable Laughing Fit Effect Link",
           "hint": "Adds a quick link to the module's 'Spell Effect: Laughing Fit' to every copy of the Laughing Fit spell, at the end of its description. The GM's client patches spells already on actors; newly created copies are patched as they are made. Drag the effect onto the target and pick its save result: Failure and Critical Failure add Slowed 1 that stays locked to the effect (removing the effect removes it), Critical Failure also adds Prone. The effect is sustained, so it works with the Sustain reminder."
+        }
+      },
+      "gift-of-dusk": {
+        "enabled": {
+          "name": "Enable Gift of Dusk Effect Link",
+          "hint": "Adds a quick link to the module's 'Spell Effect: Gift of Dusk' to every copy of the Gift of Dusk spell, before its Heightened entry. Drag the effect from the spell's chat card onto the target and pick its save result: Success gives Enfeebled 1 for 1 minute; Failure / Critical Failure start the Dusk's Freedom curse at stage 1 / 2 (Enfeebled = stage + 1). With the Effect Automator on, the target rolls its Fortitude recovery save against the caster's DC at the start of the caster's turn; at stage 3 saves stop and chat asks for the Shadow (Greater Shadow from rank 6), which is linked automatically when placed and ends the curse when it dies or is removed. A creature that is already cursed refuses a second copy."
         }
       },
       "blur": {
@@ -1010,7 +1039,7 @@
       "effect-automator": {
         "enabled": {
           "name": "Enable Effect Automator",
-          "hint": "Automates effect items that roll a saving throw on a trigger (turn start, turn end, or when the actor takes damage) and applies other effects based on the degree of success. Rules are defined and edited in the Effect Automator window (Feature Hub, GM only) and stored as JSON in a world setting."
+          "hint": "Automates effect items that roll a saving throw on a trigger (turn start, turn end, or when the actor takes damage) and applies other effects based on the degree of success. It also runs staged afflictions such as Gift of Dusk's curse (recovery save at the start of the caster's turn, stage up or down, linked creature ends it). Rules are defined and edited in the Effect Automator window (Feature Hub, GM only) and stored as JSON in a world setting."
         }
       },
       "action-tracker": {
@@ -1245,10 +1274,22 @@
           "hint": "Play the \"I've fallen and I can't get up\" sound once when the Prone reminder card is posted (uses each player's Interface volume)."
         }
       },
+      "spell-recognition": {
+        "enabled": {
+          "name": "Auto-reveal spells the party recognizes",
+          "hint": "When PF2e Toolbelt hides an enemy spell (\"Is casting a spell..\"), reveal it to everyone if a living party member knows it: in a repertoire, innate or focus spell, prepared in a slot today, or (house rule) anywhere in a wizard's spellbook. The card shows \"Revealed By\" with their names. Needs PF2e Toolbelt's anonymous spells setting."
+        }
+      },
       "activation-toggles": {
         "enabled": {
           "name": "Log activation toggles in the Action Tracker",
           "hint": "Ticking or unticking an item's activation checkbox (e.g. Sapling Shield: expand / revert, sheet or Party Hub) logs the activation in the Action Tracker with its action cost while that character is the current combatant."
+        }
+      },
+      "bon-mot": {
+        "enabled": {
+          "name": "Automate Bon Mot",
+          "hint": "Using Bon Mot needs exactly one enemy target within 30 feet (otherwise the card is blocked), then rolls Diplomacy against the target's Will DC automatically with no dialog. The Action Tracker counts it once. The effect is not applied."
         }
       },
       "advantageous-assault": {
@@ -1404,6 +1445,7 @@
       "actions": "Actions",
       "use": "Use",
       "toChat": "Post to chat",
+      "spellPopOut": "Open in its own window",
       "markUsed": "Mark as used",
       "markUnused": "Mark as unused",
       "noActions": "No actions.",
@@ -1424,7 +1466,8 @@
       "attacks": "Attacks",
       "noAttacks": "No attacks.",
       "noActionsAtAll": "No attacks or actions.",
-      "reloadOnSheet": "Reload from the character sheet.",
+      "reloadSelect": "Fire this ammunition next",
+      "reloadSelected": "Fires next",
       "tabActions": "Actions",
       "tabInventory": "Inventory",
       "tabSpells": "Spells",
@@ -1453,6 +1496,8 @@
         "alwaysShowSpellTabs": "Always show Known Spells / Rituals / Activations tabs",
         "lockToggles": "Should lock toggles in place",
         "lockTogglesHint": "On: in the Actions and Spells tabs, the toggles (and the section title above them) stay at the top while the rest of the list scrolls, so they are always visible. Saved per user.",
+        "keepSpellDetailsOpen": "Keep several spell details open",
+        "keepSpellDetailsOpenHint": "Off: clicking a spell name opens its details under the row and closes the one that was open before. On: details stay open until you switch tabs or reopen the Party Hub. Saved per user.",
         "alwaysShowSpellTabsHint":"Off: in the Spells tab, only the groups that have spells get a button (none at all when there is only one group). On: all three buttons are always shown. Characters without any spells still get no Spells tab. Saved per user.",
         "automation": "Automation",
         "autoRollInitiative": "Auto roll initiative dice",
@@ -1460,7 +1505,9 @@
         "autoRollInitiativeGm": "Players only: the GM never auto-rolls.",
         "autoRecovery": "Auto roll recovery checks",
         "autoRecoveryHint": "On: at the start of your assigned character's turn while they are dying, the recovery check is rolled automatically. If they have Hero Points, a chat card first asks whether to spend all of them to stabilize or to roll. Works even when the Party Hub is closed. Saved per user.",
-        "hpBar": "HP bar colors",
+        "autoSaves": "Auto roll saves",
+        "autoSavesHint": "On: when a new chat card (spell, basic save, save link) lists your assigned character among its targets, the Fortitude / Reflex / Will save is rolled automatically through pf2e-toolbelt's Target Helper row (no roll dialog). Needs the Target Helper; cards without a target list are ignored. Works even when the Party Hub is closed. Saved per user.",
+        "hpBar":"HP bar colors",
         "hpBarHint": "The HP bar turns orange at or below the first value and red at or below the second (percent of max HP). Saved per user.",
         "hpMid": "Orange at or below",
         "hpLow": "Red at or below",

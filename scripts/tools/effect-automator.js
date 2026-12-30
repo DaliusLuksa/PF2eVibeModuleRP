@@ -30,7 +30,16 @@ const TRIGGERS = {
 	onApplied: "effectAutomator.triggerOnApplied",
 	markerApplied: "effectAutomator.triggerMarkerApplied",
 	areaPlaced: "effectAutomator.triggerAreaPlaced",
-	sustained: "effectAutomator.triggerSustained"
+	sustained: "effectAutomator.triggerSustained",
+	casterTurnStart: "effectAutomator.triggerCasterTurnStart"
+};
+
+/** Affliction stage change per recovery-save outcome (Player Core p.429). */
+const STAGE_DELTAS = {
+	criticalSuccess: -2,
+	success: -1,
+	failure: 1,
+	criticalFailure: 2
 };
 
 /** pf2e degree-of-success ChoiceSet values, keyed by save outcome. */
@@ -100,6 +109,14 @@ export class EffectAutomatorTool {
 			Hooks.on("pf2e.endTurn", this._onEndTurn.bind(this));
 			Hooks.on("createChatMessage", this._onChatMessage.bind(this));
 			Hooks.on("createItem", this._onCreateItem.bind(this));
+			// Affliction rules: stage-lock message, linked creature (e.g. the
+			// Gift of Dusk shadow) placed / killed / removed.
+			Hooks.on("updateItem", this._onUpdateItem.bind(this));
+			Hooks.on("createToken", this._onCreateToken.bind(this));
+			Hooks.on("deleteToken", this._onDeleteToken.bind(this));
+			Hooks.on("updateActor", this._onUpdateActor.bind(this));
+			Hooks.on("updateCombatant", this._onUpdateCombatant.bind(this));
+			Hooks.on("createActiveEffect", this._onCreateActiveEffect.bind(this));
 			Hooks.on(SUSTAIN_HOOK, (data) => {
 				this._onSustain(data).catch((error) =>
 					console.warn(`${Manager.id} | effect-automator sustain trigger failed`, error)
@@ -238,6 +255,7 @@ export class EffectAutomatorTool {
 			}, EXPIRE_DELAY_MS);
 		}
 		await this._onTurnTrigger(combatant?.actor ?? null, "turnStart");
+		await this._onCasterTurn(combatant, encounter);
 	}
 
 	/**
@@ -362,6 +380,7 @@ export class EffectAutomatorTool {
 		const actor = item.parent;
 		if ( !this._rules.length ) return;
 		if ( !this._isResponsible(userId) ) return;
+		await this._checkAfflictionLock(item);
 		const placed = !!item.getFlag?.(Manager.id, "areaPlaced");
 		for ( const rule of this._rules ) {
 			const fires = this._hasTrigger(rule, "onApplied")
@@ -376,20 +395,25 @@ export class EffectAutomatorTool {
 	}
 
 	/**
-	 * Client side (every user): a player can't create items on actors they
-	 * don't own, so a "markerApplied" marker dropped on an enemy is cancelled
-	 * here and the exact pending data is created by a GM instead (whose
-	 * createItem then fires the rule).
+	 * Client side (every user): an affliction effect is set up first (stage
+	 * badge or success duration from the picked save result; a second copy of
+	 * an active curse is refused). Then, as a player can't create items on
+	 * actors they don't own, a "markerApplied" marker or affliction effect
+	 * dropped on an enemy is cancelled here and the exact pending data is
+	 * created by a GM instead (whose createItem then fires the rule).
 	 */
 	static _onPreCreateItem(item, data, options, userId) {
 		try {
-			if ( userId !== game.user.id || game.user.isGM ) return true;
+			if ( userId !== game.user.id ) return true;
 			if ( item?.type !== "effect" ) return true;
 			const actor = item.parent;
 			if ( !actor || actor.documentName !== "Actor" ) return true;
+			const afflictionRule = this._afflictionRuleFor(item);
+			if ( afflictionRule && this._prepareAffliction(item, actor, afflictionRule) === false ) return false;
+			if ( game.user.isGM ) return true;
 			if ( actor.testUserPermission(game.user, "OWNER") ) return true;
 			const routed = this._rules.some((rule) =>
-				this._hasTrigger(rule, "markerApplied") && this._matchesSource(item, rule.effectUuid)
+				(this._hasTrigger(rule, "markerApplied") || rule.affliction) && this._matchesSource(item, rule.effectUuid)
 			);
 			if ( !routed ) return true;
 			const source = item.toObject();
@@ -445,6 +469,328 @@ export class EffectAutomatorTool {
 			|| item.getFlag?.("core", "sourceId") === effectUuid
 			|| item._stats?.compendiumSource === effectUuid
 			|| item.getFlag?.(Manager.id, "areaSource") === effectUuid;
+	}
+
+	/* -------------------------------------------- */
+	/*  Afflictions (stages, e.g. Gift of Dusk)     */
+	/* -------------------------------------------- */
+
+	/** The affliction rule whose source effect this item is a copy of, if any. */
+	static _afflictionRuleFor(item) {
+		if ( item?.type !== "effect" ) return null;
+		return this._rules.find((rule) => rule.affliction && this._matchesSource(item, rule.effectUuid)) ?? null;
+	}
+
+	/** Current stage = the effect's counter badge (0 = not afflicted, e.g. a success copy). */
+	static _afflictionStage(item) {
+		const badge = item?.system?.badge;
+		if ( badge?.type !== "counter" ) return 0;
+		return Number(badge.value) || 0;
+	}
+
+	/** The save result picked in the effect's degree-of-success ChoiceSet. */
+	static _degreeSelection(item) {
+		const degrees = Object.values(DEGREE_VALUES);
+		for ( const rule of item._source?.system?.rules ?? [] ) {
+			if ( rule?.key === "ChoiceSet" && degrees.includes(rule.selection) ) return rule.selection;
+		}
+		const picked = Object.values(item._source?.flags?.pf2e?.rulesSelections ?? {});
+		return picked.find((value) => degrees.includes(value)) ?? null;
+	}
+
+	/**
+	 * Before creation (creating client): failure / critical failure become the
+	 * stage badge (stage 1 / 2), success gets its short duration. A creature
+	 * that already carries an active copy of the curse refuses a second one
+	 * (Player Core p.429: multiple exposures to a curse have no effect).
+	 * Returns false to cancel the creation.
+	 */
+	static _prepareAffliction(item, actor, rule) {
+		// A GM-routed copy was already prepared on the player's client.
+		if ( item.getFlag?.(Manager.id, "afflictionReady") ) return true;
+		const config = rule.affliction;
+		const curse = config.name ?? item.name;
+		const selection = this._degreeSelection(item);
+		const initial = Number(config.initialStage?.[selection]) || 0;
+		if ( initial > 0 && config.noDuplicate ) {
+			const existing = actor.items.some((other) =>
+				other.id !== item.id && this._matchesSource(other, rule.effectUuid) && this._afflictionStage(other) > 0
+			);
+			if ( existing ) {
+				ui.notifications.warn(Manager.localize("effectAutomator.afflictionDuplicate", { name: actor.name, curse }));
+				return false;
+			}
+		}
+		const update = { [`flags.${Manager.id}.afflictionReady`]: true };
+		if ( initial > 0 ) {
+			const max = Math.max(1, Number(config.maxStage) || 1);
+			update["system.badge"] = {
+				type: "counter",
+				value: Math.min(initial, max),
+				labels: Array.from({ length: max }, (_, i) => Manager.localize("effectAutomator.afflictionStageLabel", { stage: i + 1 }))
+			};
+			if ( !item.system?.context?.origin?.actor ) {
+				ui.notifications.warn(Manager.localize("effectAutomator.afflictionNoCaster", { name: item.name }));
+			}
+		} else if ( selection === "success" && config.successDuration ) {
+			update["system.duration"] = {
+				value: Number(config.successDuration.value) || 1,
+				unit: config.successDuration.unit ?? "minutes",
+				expiry: "turn-start",
+				sustained: false
+			};
+		}
+		item.updateSource(update);
+		return true;
+	}
+
+	/**
+	 * "Caster's turn start" trigger: one stage interval (1 round) has passed
+	 * since the caster afflicted the creature, so every creature on the scene
+	 * carrying a staged copy from THIS caster rolls its recovery save.
+	 */
+	static async _onCasterTurn(combatant, encounter) {
+		const casterUuid = combatant?.actor?.uuid ?? null;
+		if ( !casterUuid ) return;
+		const rules = this._rules.filter((rule) => rule.affliction && this._hasTrigger(rule, "casterTurnStart"));
+		if ( !rules.length ) return;
+		const scene = encounter?.scene ?? canvas.scene ?? null;
+		const seen = new Set();
+		for ( const token of scene?.tokens ?? [] ) {
+			const actor = token.actor;
+			if ( !actor || seen.has(actor.uuid) ) continue;
+			seen.add(actor.uuid);
+			for ( const rule of rules ) {
+				const marker = actor.items.find((item) =>
+					this._matchesSource(item, rule.effectUuid)
+					&& item.system?.context?.origin?.actor === casterUuid
+					&& this._afflictionStage(item) > 0
+				);
+				if ( !marker ) continue;
+				try {
+					await this._rollAffliction(actor, rule, marker);
+				} catch (error) {
+					console.warn(`${Manager.id} | affliction save failed for ${actor.name}`, error);
+				}
+			}
+		}
+	}
+
+	/** Roll the recovery save and move the stage (stops at the lock stage, ends below stage 1). */
+	static async _rollAffliction(actor, rule, marker) {
+		const config = rule.affliction;
+		const stage = this._afflictionStage(marker);
+		const lock = Number(config.lockStage) || 0;
+		if ( lock && stage >= lock ) return;
+		if ( AreaEffectsTool._isDowned?.(actor) ?? actor.isDead ) return;
+		console.log(`${Manager.id} | effect-automator: ${config.name ?? marker.name} recovery save for ${actor.name} (stage ${stage})`);
+		const result = await this._rollFor(actor, rule, marker, { collect: true });
+		if ( !result?.outcome ) return;
+		await this._afterDice(result.message);
+		if ( !actor.items.has(marker.id) ) return;
+		const next = stage + (STAGE_DELTAS[result.outcome] ?? 0);
+		const curse = config.name ?? marker.name;
+		if ( next < 1 ) {
+			await this._safeDelete(actor, [marker.id]);
+			await this._afflictionMessage(actor, Manager.localize("effectAutomator.afflictionRecovered", { name: actor.name, curse }));
+			return;
+		}
+		const max = Math.max(1, Number(config.maxStage) || stage);
+		const clamped = Math.min(next, max);
+		if ( clamped !== stage ) await marker.update({ "system.badge.value": clamped });
+	}
+
+	/** GM: stage changes (automatic or a badge click) post the lock message once. */
+	static async _onUpdateItem(item, change, options, userId) {
+		if ( item?.type !== "effect" ) return;
+		if ( foundry.utils.getProperty(change ?? {}, "system.badge.value") === undefined ) return;
+		if ( !this._isResponsible(userId) ) return;
+		await this._checkAfflictionLock(item);
+	}
+
+	static async _checkAfflictionLock(item) {
+		const rule = this._afflictionRuleFor(item);
+		const lock = Number(rule?.affliction?.lockStage) || 0;
+		if ( !lock || !item.parent ) return;
+		const stage = this._afflictionStage(item);
+		const notified = !!item.getFlag(Manager.id, "afflictionLocked");
+		try {
+			if ( stage >= lock && !notified ) {
+				await item.setFlag(Manager.id, "afflictionLocked", true);
+				await this._postLockMessage(item.parent, rule, item, stage);
+			} else if ( stage < lock && notified ) {
+				await item.unsetFlag(Manager.id, "afflictionLocked");
+			}
+		} catch (error) {
+			console.warn(`${Manager.id} | affliction lock check failed`, error);
+		}
+	}
+
+	/** The creature to spawn for the effect's cast rank (highest matching minRank). */
+	static _linkCreatureFor(rule, marker) {
+		const links = Array.isArray(rule.affliction?.linkCreature) ? rule.affliction.linkCreature : [];
+		if ( !links.length ) return null;
+		const rank = this._markerRank(marker, null) ?? 1;
+		const fitting = links.filter((link) => (Number(link.minRank) || 1) <= rank);
+		const pool = fitting.length ? fitting : links;
+		return pool.reduce((best, link) => !best || (Number(link.minRank) || 1) > (Number(best.minRank) || 1) ? link : best, null);
+	}
+
+	static _uuidName(uuid) {
+		try {
+			return foundry.utils.fromUuidSync(uuid)?.name ?? null;
+		} catch {
+			return null;
+		}
+	}
+
+	static async _postLockMessage(actor, rule, marker, stage) {
+		const curse = rule.affliction.name ?? marker.name;
+		const link = this._linkCreatureFor(rule, marker);
+		let creature = "";
+		if ( link?.uuid ) {
+			const doc = await foundry.utils.fromUuid(link.uuid).catch(() => null);
+			creature = `@UUID[${link.uuid}]{${doc?.name ?? this._uuidName(link.uuid) ?? "creature"}}`;
+		}
+		const key = creature ? "effectAutomator.afflictionLockedSpawn" : "effectAutomator.afflictionLocked";
+		await this._afflictionMessage(actor, Manager.localize(key, { name: actor.name, curse, stage, creature }));
+	}
+
+	static async _afflictionMessage(actor, content) {
+		try {
+			await ChatMessage.create({ content, speaker: ChatMessage.getSpeaker({ actor }) });
+		} catch (error) {
+			console.warn(`${Manager.id} | could not post affliction message`, error);
+		}
+	}
+
+	/** Is this actor one of the rule's link creatures (compendium source, else same name)? */
+	static _isLinkCreature(actor, links) {
+		const sources = [actor._stats?.compendiumSource, actor.flags?.core?.sourceId, actor.baseActor?._stats?.compendiumSource]
+			.filter(Boolean);
+		for ( const link of links ) {
+			if ( !link?.uuid ) continue;
+			if ( sources.includes(link.uuid) ) return true;
+			const name = this._uuidName(link.uuid);
+			if ( name && (actor.name === name || actor.baseActor?.name === name) ) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * GM: a link creature (e.g. a Shadow) placed on a scene where a creature
+	 * sits at the lock stage without a living linked creature is tied to that
+	 * curse and set to Neutral (it is only friendly to the caster).
+	 */
+	static async _onCreateToken(tokenDoc, options, userId) {
+		try {
+			if ( !this._isResponsible(userId) ) return;
+			const actor = tokenDoc?.actor;
+			if ( !actor ) return;
+			for ( const rule of this._rules ) {
+				const links = rule.affliction?.linkCreature;
+				if ( !Array.isArray(links) || !links.length ) continue;
+				if ( !this._isLinkCreature(actor, links) ) continue;
+				const marker = this._findUnlinkedLocked(tokenDoc.parent, rule, tokenDoc);
+				if ( !marker ) continue;
+				await marker.setFlag(Manager.id, "linkedToken", tokenDoc.uuid);
+				const neutral = CONST.TOKEN_DISPOSITIONS.NEUTRAL;
+				if ( tokenDoc.disposition !== neutral ) await tokenDoc.update({ disposition: neutral });
+				const curse = rule.affliction.name ?? marker.name;
+				console.log(`${Manager.id} | effect-automator: ${tokenDoc.name} linked to ${curse} on ${marker.parent.name}`);
+				await this._afflictionMessage(marker.parent, Manager.localize("effectAutomator.afflictionLinked", {
+					creature: tokenDoc.name, curse, name: marker.parent.name
+				}));
+				return;
+			}
+		} catch (error) {
+			console.warn(`${Manager.id} | affliction link failed`, error);
+		}
+	}
+
+	/** A lock-stage copy of the rule's effect on the scene whose linked creature is missing. */
+	static _findUnlinkedLocked(scene, rule, newToken) {
+		const lock = Number(rule.affliction?.lockStage) || 0;
+		if ( !lock ) return null;
+		const seen = new Set();
+		for ( const token of scene?.tokens ?? [] ) {
+			if ( token.id === newToken?.id ) continue;
+			const actor = token.actor;
+			if ( !actor || seen.has(actor.uuid) ) continue;
+			seen.add(actor.uuid);
+			const marker = actor.items.find((item) => {
+				if ( !this._matchesSource(item, rule.effectUuid) || this._afflictionStage(item) < lock ) return false;
+				const linked = item.getFlag(Manager.id, "linkedToken");
+				if ( !linked ) return true;
+				try {
+					return !foundry.utils.fromUuidSync(linked);
+				} catch {
+					return true;
+				}
+			});
+			if ( marker ) return marker;
+		}
+		return null;
+	}
+
+	/** End every affliction whose linked creature is this token (it died or was removed). */
+	static async _endLinked(tokenDoc) {
+		const tokenUuid = tokenDoc?.uuid;
+		const scene = tokenDoc?.parent;
+		if ( !tokenUuid || !scene ) return;
+		const seen = new Set();
+		for ( const token of scene.tokens ?? [] ) {
+			const actor = token.actor;
+			if ( !actor || seen.has(actor.uuid) ) continue;
+			seen.add(actor.uuid);
+			const markers = actor.items.filter((item) => item.getFlag?.(Manager.id, "linkedToken") === tokenUuid);
+			for ( const marker of markers ) {
+				const rule = this._afflictionRuleFor(marker);
+				const curse = rule?.affliction?.name ?? marker.name;
+				await this._safeDelete(actor, [marker.id]);
+				console.log(`${Manager.id} | effect-automator: ${tokenDoc.name} is gone, ${curse} on ${actor.name} ends`);
+				await this._afflictionMessage(actor, Manager.localize("effectAutomator.afflictionEnded", {
+					creature: tokenDoc.name, curse, name: actor.name
+				}));
+			}
+		}
+	}
+
+	/** Any linked creatures at all? Keeps the death hooks cheap when nothing is linked. */
+	static _hasLinkRules() {
+		return this._rules.some((rule) => Array.isArray(rule.affliction?.linkCreature) && rule.affliction.linkCreature.length);
+	}
+
+	static async _onDeleteToken(tokenDoc, options, userId) {
+		if ( !this._hasLinkRules() || !this._isResponsible(userId) ) return;
+		await this._endLinked(tokenDoc);
+	}
+
+	static _tokensOfActor(actor) {
+		if ( actor?.token ) return [actor.token];
+		return (actor?.getActiveTokens?.(false, true) ?? []);
+	}
+
+	/** 0 HP (or the system's Dead state) on a linked creature ends its curse. */
+	static async _onUpdateActor(actor, change, options, userId) {
+		if ( !this._hasLinkRules() || !this._isResponsible(userId) ) return;
+		if ( !(AreaEffectsTool._isDowned?.(actor) ?? actor?.isDead) ) return;
+		for ( const tokenDoc of this._tokensOfActor(actor) ) await this._endLinked(tokenDoc);
+	}
+
+	/** Marked defeated in the combat tracker. */
+	static async _onUpdateCombatant(combatant, change, options, userId) {
+		if ( !change?.defeated || !this._hasLinkRules() || !this._isResponsible(userId) ) return;
+		if ( combatant.token ) await this._endLinked(combatant.token);
+	}
+
+	/** The Dead status applied directly to the token. */
+	static async _onCreateActiveEffect(effect, options, userId) {
+		if ( !this._hasLinkRules() || !this._isResponsible(userId) ) return;
+		if ( !effect?.statuses?.has?.("dead") ) return;
+		const actor = effect.parent;
+		if ( actor?.documentName !== "Actor" ) return;
+		for ( const tokenDoc of this._tokensOfActor(actor) ) await this._endLinked(tokenDoc);
 	}
 
 	/* -------------------------------------------- */
@@ -588,12 +934,13 @@ export class EffectAutomatorTool {
 		const blocked = new Set(rule.immunity?.blocks ?? []);
 		for ( const target of targets ) target.immune = !!immuneUuid && this._hasEffectCopy(target.actor, immuneUuid);
 
-		// 1) Saves
-		for ( const target of targets ) {
-			const result = await this._rollFor(target.actor, rule, marker, { collect: true, dc, incapItem });
-			target.outcome = result?.outcome ?? null;
-			await this._afterDice(result?.message);
-		}
+		// 1) Saves - all rolled at once, then ONE wait for every Dice So Nice
+		// animation (the waits run side by side, so at most one timeout in total).
+		const saves = await Promise.all(targets.map((target) =>
+			this._rollFor(target.actor, rule, marker, { collect: true, dc, incapItem })
+		));
+		targets.forEach((target, i) => { target.outcome = saves[i]?.outcome ?? null; });
+		await Promise.all(saves.map((result) => this._afterDice(result?.message)));
 
 		// 2) Outcome effects
 		for ( const target of targets ) {

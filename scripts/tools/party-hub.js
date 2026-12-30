@@ -34,7 +34,8 @@ const CREATE_ITEM_PLACEHOLDERS = {
 // the actor's turn start like every other action; empty = never marked, no
 // toggle); `skipFirstVariant` = no MAP-free button; `targetConditions` = the
 // target needs at least one of these conditions; `rollOption` = the feat's
-// toggle switched ON before the Strike.
+// toggle switched ON before the Strike; `freeOnHit` = action slug whose
+// next check this turn the Action Tracker logs as free when the Strike hits.
 const CUSTOM_ACTIONS = [
 	{
 		id: "slam-dunk",
@@ -43,7 +44,10 @@ const CUSTOM_ACTIONS = [
 		cost: 2,
 		kind: "meleeStrike",
 		useFeat: "slam-down",
-		markUsed: ["slam-dunk", "slam-down"]
+		markUsed: ["slam-dunk", "slam-down"],
+		// On a hit (success / crit success, flat checks ignored — the table
+		// handles those) the next Trip this turn is free in the Action Tracker.
+		freeOnHit: "trip"
 	},
 	{
 		// Fighter 6 press action: only with a multiple attack penalty (no first
@@ -172,6 +176,16 @@ export class PartyHubTool {
 			default: false
 		},
 		{
+			// Spells tab: clicking a spell name expands its details under the row.
+			// Off = one at a time (opening another closes the previous one); on =
+			// several stay open until the tab changes or the hub is reopened.
+			key: "keepSpellDetailsOpen",
+			scope: "user",
+			config: false,
+			type: Boolean,
+			default: false
+		},
+		{
 			// Players only: roll initiative for the assigned characters as soon as
 			// they're in the current encounter without initiative (the moment the
 			// hub's initiative d20 lights up). GM clients never auto-roll. Off by default.
@@ -186,6 +200,16 @@ export class PartyHubTool {
 			// the recovery check (or post the Heroic Recovery card when they have
 			// Hero Points). Results are applied by Dying Automation. Off by default.
 			key: "autoRecovery",
+			scope: "user",
+			config: false,
+			type: Boolean,
+			default: false
+		},
+		{
+			// Players only: when a new chat message's pf2e-toolbelt Target Helper
+			// list includes an assigned character, roll its save (Fortitude /
+			// Reflex / Will) through the row's own dice button. Off by default.
+			key: "autoSaves",
 			scope: "user",
 			config: false,
 			type: Boolean,
@@ -234,8 +258,29 @@ export class PartyHubTool {
 	/** Per-column closed tab area (click the active tab again; session only, open on every window open). */
 	static _collapsed = { left: false, right: false };
 
+	/** Reload weapons whose inline ammo dropdown is open, as "actorId:itemId" (session only). */
+	static _reloadOpen = new Set();
+
+	/** Ammo rows (loaded rounds / dropdown choices) with their description expanded (session only). */
+	static _reloadDescOpen = new Set();
+
+	/** Rendered description HTML per expanded ammo row key (no flicker on live re-renders). */
+	static _reloadDescCache = new Map();
+
+	/** Scroll position of each open ammo dropdown, "actorId:itemId" → px (session only). */
+	static _reloadListScroll = new Map();
+
 	/** Per-column Spells sub-tab (session only, reset to Known Spells on open). */
 	static _spellTabs = { left: "known-spells", right: "known-spells" };
+
+	/**
+	 * Spell rows with their details expanded, per column (row keys from `_spellRowKey`).
+	 * Session only: cleared on window open and on every tab / Spells sub-tab switch.
+	 */
+	static _spellDescOpen = { left: new Set(), right: new Set() };
+
+	/** Rendered summary HTML per "side|rowKey" (no flicker on live re-renders). */
+	static _spellDescCache = new Map();
 
 	/* -------------------------------------------- */
 	/*  Lifecycle                                   */
@@ -292,6 +337,10 @@ export class PartyHubTool {
 		this._scheduleAutoInitiative();
 		// Auto roll recovery checks (players only): start of an assigned dying character's turn.
 		Hooks.on("combatTurnChange", (combat, previous, current) => this._autoRecovery(combat, current));
+		// Auto roll saves (players only): new messages whose Target Helper list has an
+		// assigned character. Updates re-check them (targets set after posting).
+		Hooks.on("createChatMessage", (message) => this._queueAutoSaves(message, true));
+		Hooks.on("updateChatMessage", (message) => this._queueAutoSaves(message, false));
 		console.log(`${Manager.id} | party-hub ready`);
 	}
 
@@ -331,6 +380,7 @@ export class PartyHubTool {
 			this._tabs = { left: "actions", right: "actions" };
 			this._collapsed = { left: false, right: false };
 			this._spellTabs = { left: "known-spells", right: "known-spells" };
+			this._clearSpellDesc();
 			this._sidePanels = { left: null, right: null };
 			this._coinDrafts = { left: null, right: null };
 			this._invSearch = { left: "", right: "" };
@@ -379,6 +429,17 @@ export class PartyHubTool {
 	static _assignedActor(side) {
 		const id = this._assignments()[side];
 		return id ? (game.actors.get(id) ?? null) : null;
+	}
+
+	/**
+	 * One of this user's hub characters (either side), open window or not —
+	 * for the automations that must work with the hub closed. `_isAssigned`
+	 * below is only for re-render triggers and is false while it's closed.
+	 */
+	static _isHubCharacter(actor) {
+		if (!actor) return false;
+		const assigned = this._assignments();
+		return SIDES.some((side) => assigned[side] && assigned[side] === actor.id);
 	}
 
 	static _isAssigned(actor) {
@@ -441,10 +502,12 @@ export class PartyHubTool {
 			hideEmptySections: this._flagSetting("hideEmptySections"),
 			alwaysShowSpellTabs: this._flagSetting("alwaysShowSpellTabs"),
 			lockToggles: this._flagSetting("lockToggles"),
+			keepSpellDetailsOpen: this._flagSetting("keepSpellDetailsOpen"),
 			// GM clients never auto-roll: the checkbox is shown to them disabled and unticked.
 			autoInitiativeLocked: game.user.isGM,
 			autoRollInitiative: !game.user.isGM && this._flagSetting("autoRollInitiative"),
-			autoRecovery: !game.user.isGM && this._flagSetting("autoRecovery")
+			autoRecovery: !game.user.isGM && this._flagSetting("autoRecovery"),
+			autoSaves: !game.user.isGM && this._flagSetting("autoSaves")
 		};
 	}
 
@@ -484,12 +547,16 @@ export class PartyHubTool {
 		await game.settings.set(Manager.id, `${this.id}.hideEmptySections`, !!el.hideEmptySections?.checked);
 		await game.settings.set(Manager.id, `${this.id}.alwaysShowSpellTabs`, !!el.alwaysShowSpellTabs?.checked);
 		await game.settings.set(Manager.id, `${this.id}.lockToggles`, !!el.lockToggles?.checked);
+		await game.settings.set(Manager.id, `${this.id}.keepSpellDetailsOpen`, !!el.keepSpellDetailsOpen?.checked);
 		if (el.autoRollInitiative && !el.autoRollInitiative.disabled) {
 			await game.settings.set(Manager.id, `${this.id}.autoRollInitiative`, !!el.autoRollInitiative.checked);
 			this._scheduleAutoInitiative(); // turned on mid-encounter → roll now
 		}
 		if (el.autoRecovery && !el.autoRecovery.disabled) {
 			await game.settings.set(Manager.id, `${this.id}.autoRecovery`, !!el.autoRecovery.checked);
+		}
+		if (el.autoSaves && !el.autoSaves.disabled) {
+			await game.settings.set(Manager.id, `${this.id}.autoSaves`, !!el.autoSaves.checked);
 		}
 		this._setView("main");
 	}
@@ -624,11 +691,12 @@ export class PartyHubTool {
 	 * `actor.system.actions` (how handlers re-resolve the live strike).
 	 * Skipped: the basic fist (`basic-unarmed`, user rule — other unarmed
 	 * strikes stay) and strikes the sheet hides (`visible === false`).
-	 * Reload-weapon magazine controls are NOT ported (pf2e's WeaponReloader
-	 * isn't exported) — the row shows a "reload on sheet" hint instead.
+	 * Reload weapons get the sheet's magazine block (`_reloadOf`) with an
+	 * inline ammo dropdown instead of pf2e's (unexported) WeaponReloader popup.
 	 */
 	static _attacksOf(actor) {
 		const strikes = Array.isArray(actor.system?.actions) ? actor.system.actions : [];
+		const canWrite = this._canWrite(actor);
 		const out = [];
 		strikes.forEach((strike, index) => {
 			// Grenades / area-fire / auto-fire entries are rendered by the sheet too.
@@ -676,7 +744,7 @@ export class PartyHubTool {
 								}))
 							}
 						: null,
-				needsReload: ready && !!ammo?.requiresReload,
+				reload: ready && ammo?.requiresReload ? this._reloadOf(actor, strike, ammo, canWrite) : null,
 				aux: strike.handsAvailable
 					? (strike.auxiliaryActions ?? []).map((aux, i) => ({
 							index: i,
@@ -780,6 +848,238 @@ export class PartyHubTool {
 				return item.system.traits.toggles.update({ trait, selected });
 			}
 		}
+	}
+
+	/* -------------------------------------------- */
+	/*  Reload weapons (port of the sheet's ammo     */
+	/*  block + pf2e's WeaponReloader)               */
+	/* -------------------------------------------- */
+
+	/**
+	 * Data for the sheet's reload-weapon ammo block (strike.hbs
+	 * `action.ammunition.requiresReload`): loaded rounds, the "Reload ◆ /
+	 * N Empty" line and — when open — the inline ammo dropdown, whose list
+	 * is WeaponReloader#_prepareContext's (unstowed ammo + weapons usable as
+	 * ammo that fit this weapon, depleted ones last).
+	 */
+	static _reloadOf(actor, strike, ammo, canWrite) {
+		const weapon = actor.items.get(strike.item.id) ?? strike.item;
+		const capacity = Number(ammo.capacity) || 0;
+		const remaining = Number(ammo.remaining) || 0;
+		const key = `${actor.id}:${weapon.id}`;
+		if (remaining <= 0 || !canWrite) this._reloadOpen.delete(key);
+		const open = this._reloadOpen.has(key);
+		return {
+			canWrite,
+			open,
+			loaded: (ammo.loaded ?? []).map((round) => ({
+				id: round.id,
+				name: round.name,
+				img: round.img,
+				quantity: round.quantity,
+				max: round.max,
+				isTemporary: !!round.isTemporary,
+				selected: round.id === ammo.selected?.id,
+				descKey: `r:${actor.id}:${weapon.id}:${round.id}`,
+				expanded: this._reloadDescOpen.has(`r:${actor.id}:${weapon.id}:${round.id}`)
+			})),
+			remaining,
+			glyph: ammo.reloadGlyph || null,
+			glyphIcon: this._glyphIcon(ammo.reloadGlyph),
+			emptyLabel:
+				capacity > 1
+					? game.i18n.format("PF2E.Actor.Character.EmptyMultipleLabel", { value: remaining })
+					: game.i18n.localize("PF2E.Actor.Character.EmptyLabel"),
+			showAll: capacity > 1,
+			choices: open ? this._reloadChoices(actor, weapon) : []
+		};
+	}
+
+	/** WeaponReloader#_prepareContext's compatible list. */
+	static _reloadChoices(actor, weapon) {
+		const candidates = [
+			...(actor.itemTypes?.ammo ?? []).filter((item) => !item.isStowed),
+			...(actor.itemTypes?.weapon ?? []).filter((item) => item.system?.usage?.canBeAmmo)
+		].filter((item) => item.isAmmoFor?.(weapon));
+		const choices = candidates.map((item) => {
+			const isAmmo = item.isOfType("ammo");
+			const uses = isAmmo && item.system.uses?.max > 1 ? item.system.uses : null;
+			return {
+				id: item.id,
+				name: item.name,
+				img: item.img,
+				quantity: item.quantity,
+				uses: uses ? uses.value : null,
+				isTemporary: !!item.isTemporary,
+				depleted: item.quantity === 0 || (isAmmo && item.system.uses?.value === 0),
+				descKey: `a:${actor.id}:${item.id}`,
+				expanded: this._reloadDescOpen.has(`a:${actor.id}:${item.id}`)
+			};
+		});
+		// Stable: depleted last, otherwise inventory order (like the reloader).
+		return [...choices.filter((c) => !c.depleted), ...choices.filter((c) => c.depleted)];
+	}
+
+	/** pf2e's getLoadedAmmo (not exported). */
+	static _loadedAmmo(weapon) {
+		if (!weapon?.system?.ammo?.capacity || !weapon.subitems) return [];
+		return weapon.subitems
+			.filter((item) => item.isOfType("ammo") || (item.isOfType("weapon") && item.isAmmoFor(weapon)))
+			.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+	}
+
+	/** The real weapon item behind a strike row (subitem writes need the actor's own item). */
+	static _reloadWeaponOf(actor, strike) {
+		const id = strike?.item?.id;
+		return id ? (actor.items.get(id) ?? null) : null;
+	}
+
+	/** Open/close a weapon's inline ammo dropdown. */
+	static _toggleReload(actor, weaponId) {
+		const key = `${actor.id}:${weaponId}`;
+		if (this._reloadOpen.has(key)) this._reloadOpen.delete(key);
+		else this._reloadOpen.add(key);
+		this._render();
+	}
+
+	/** Expand/collapse an ammo row's description (the sheet/reloader's expandable item summary). */
+	static _toggleReloadDesc(key) {
+		if (this._reloadDescOpen.has(key)) this._reloadDescOpen.delete(key);
+		else this._reloadDescOpen.add(key);
+		this._reloadDescCache.delete(key); // re-read on every open
+		this._render();
+	}
+
+	/**
+	 * Fill an expanded ammo row's description box: traits + description from
+	 * `item.getChatData()` — what pf2e's Item_summary (the reloader's
+	 * expandable summary) shows. Cached per row so live re-renders don't flicker.
+	 */
+	static async _fillReloadDesc(box, key, item) {
+		if (!box) return;
+		const cached = this._reloadDescCache.get(key);
+		if (cached !== undefined) {
+			box.innerHTML = cached;
+			return;
+		}
+		if (!item) return;
+		const escape = foundry.utils.escapeHTML ?? ((s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`));
+		const data = (await item.getChatData?.()) ?? {};
+		const tags = [];
+		const rarity = data.rarity?.slug ?? item.system?.traits?.rarity;
+		if (rarity && rarity !== "common") tags.push(game.i18n.localize(CONFIG.PF2E.rarityTraits?.[rarity] ?? rarity));
+		for (const trait of data.traits ?? []) {
+			const label = typeof trait === "string" ? trait : (trait?.label ?? trait?.name);
+			if (label) tags.push(game.i18n.localize(label));
+		}
+		const tagHtml = tags.length
+			? `<div class="ph-reload-tags">${tags.map((t) => `<span class="ph-reload-tag">${escape(t)}</span>`).join("")}</div>`
+			: "";
+		const description = data.description?.value ?? "";
+		const html = tagHtml + (description || `<p class="ph-none">—</p>`);
+		this._reloadDescCache.set(key, html);
+		if (box.isConnected) box.innerHTML = html;
+	}
+
+	/**
+	 * Port of WeaponReloader#reloadWeapon: load 1 round (or as many as fit
+	 * with `all`), post the Reload card in combat, close the dropdown once
+	 * the magazine is full.
+	 */
+	static async _reloadWeapon(actor, weapon, ammoId, all = false, glyph = null) {
+		if (!this._canWrite(actor) || !weapon) return;
+		const ammo = actor.inventory?.get(ammoId) ?? actor.items.get(ammoId);
+		if (!ammo) return;
+		const capacity = weapon.system.ammo?.capacity ?? 0;
+		const loaded = this._loadedAmmo(weapon).filter(
+			(item) => !(item.isOfType("ammo") && item.isMagazine && item.system.uses.value === 0)
+		);
+		const count = loaded.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+		const room = Math.max(0, capacity - count);
+		const quantity = all ? Math.min(room, ammo.quantity) : 1;
+		if (room > 0) {
+			await weapon.attach(ammo, { quantity, stack: true });
+			await this._postReloadMessage(actor, weapon, ammo, glyph);
+		}
+		if (capacity && count + quantity >= capacity) {
+			this._reloadOpen.delete(`${actor.id}:${weapon.id}`);
+			this._render();
+		}
+	}
+
+	/** WeaponReloader's in-combat Reload chat card (same templates and strings). */
+	static async _postReloadMessage(actor, weapon, ammo, glyph) {
+		if (!game.combat || !actor) return;
+		const render = foundry.applications.handlebars.renderTemplate;
+		const flavor = await render("./systems/pf2e/templates/chat/action/flavor.hbs", {
+			action: {
+				title: "PF2E.Actions.Interact.Title",
+				subtitle: "PF2E.Actions.Interact.Reload.Title",
+				glyph: glyph || null
+			},
+			traits: [
+				{
+					name: "manipulate",
+					label: game.i18n.localize(CONFIG.PF2E.actionTraits?.manipulate ?? "manipulate"),
+					description: CONFIG.PF2E.traitsDescriptions?.manipulate ?? null
+				}
+			]
+		});
+		const content = await render("./systems/pf2e/templates/chat/action/content.hbs", {
+			imgPath: weapon.img,
+			message: game.i18n.format("PF2E.Actions.Interact.Reload.Description", {
+				actor: actor.name,
+				weapon: weapon.name,
+				ammo: ammo.name
+			})
+		});
+		const token = actor.getActiveTokens(false, true).shift();
+		await getDocumentClass("ChatMessage").create({
+			content,
+			speaker: ChatMessage.getSpeaker({ actor, token }),
+			flavor,
+			style: CONST.CHAT_MESSAGE_STYLES.EMOTE
+		});
+	}
+
+	/** The sheet's `unload` action (Shift skips the confirm). */
+	static async _unloadRound(actor, weapon, roundId, event) {
+		if (!this._canWrite(actor)) return;
+		const round = weapon?.subitems?.get(roundId);
+		await round?.detach({ skipConfirm: !!event?.shiftKey });
+	}
+
+	/** The sheet's `change-ammo-quantity` listener (plus "+N"/"-N" deltas like its data-allow-delta). */
+	static async _setRoundQuantity(actor, weapon, roundId, raw) {
+		const round = weapon?.subitems?.get(roundId);
+		if (!this._canWrite(actor) || !round?.isOfType("ammo", "weapon")) return this._render();
+		const isMagazine = round.isOfType("ammo") && round.isMagazine;
+		const current = isMagazine ? round.system.uses.value : round.quantity;
+		const text = String(raw ?? "").trim();
+		let value = Number(text);
+		if (!Number.isFinite(value)) return this._render();
+		if (/^[+-]/.test(text)) value = current + value;
+		value = Math.max(0, Math.round(value));
+		if (value === 0 && !(isMagazine && !round.system.uses.autoDestroy)) return round.delete();
+		if (isMagazine) return round.update({ "system.uses.value": value });
+		return round.update({ "system.quantity": value });
+	}
+
+	/** The sheet's `select-ammo` action: picked round first, empty rounds dropped. */
+	static async _selectRound(actor, weapon, roundId) {
+		if (!this._canWrite(actor) || !weapon?.subitems) return;
+		const rounds = weapon.subitems.filter((item) => item.isOfType("ammo", "weapon") && item.isAmmoFor(weapon));
+		const emptyIds = rounds.filter((item) => !item.quantity).map((item) => item.id);
+		const rank = (source) => (rounds.some((item) => item.id === source._id) ? (source._id === roundId ? 1 : 2) : 0);
+		const sources = foundry.utils
+			.deepClone(weapon._source.system.subitems ?? [])
+			.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))
+			.filter((source) => !emptyIds.includes(source._id ?? ""))
+			.map((source, order) => ({ source, order }))
+			.sort((a, b) => rank(a.source) - rank(b.source) || a.order - b.order)
+			.map(({ source }) => source);
+		for (const [i, source] of sources.entries()) source.sort = i;
+		await weapon.update({ "system.subitems": sources });
 	}
 
 	/** `{value, max, label}` for items with a system frequency (sheet's "1 / 1 per day"), else null. */
@@ -1000,14 +1300,24 @@ export class PartyHubTool {
 			flags.showCheckDialogs = false;
 			flags.showDamageDialogs = false;
 		}
+		let roll = null;
 		try {
-			await variant.roll({});
+			roll = await variant.roll({});
 		} catch (error) {
 			console.warn(`${Manager.id} | party-hub custom action strike failed`, error);
 		} finally {
 			if (flags) {
 				flags.showCheckDialogs = prev.check;
 				flags.showDamageDialogs = prev.damage;
+			}
+		}
+		// Hit = success (2) or critical success (3). Flat checks are ignored on
+		// purpose (user rule): if one fails, the table simply doesn't Trip.
+		if (def.freeOnHit && Number(roll?.degreeOfSuccess) >= 2) {
+			try {
+				await ActionTrackerTool.grantFreeFollowUp(actor, { action: def.freeOnHit });
+			} catch (error) {
+				console.warn(`${Manager.id} | party-hub custom action free follow-up failed`, error);
 			}
 		}
 	}
@@ -1423,6 +1733,7 @@ export class PartyHubTool {
 			this._collapsed[side] = true;
 		} else {
 			if (this._tabs[side] !== id || this._collapsed[side]) this._scrollReset[side] = true;
+			if (this._tabs[side] !== id) this._clearSpellDesc(side);
 			this._tabs[side] = id;
 			this._collapsed[side] = false;
 		}
@@ -1595,7 +1906,154 @@ export class PartyHubTool {
 		if (!SIDES.includes(side) || !SPELL_TABS.some((t) => t.id === id) || this._spellTabs[side] === id) return;
 		this._spellTabs[side] = id;
 		this._scrollReset[side] = true;
+		this._clearSpellDesc(side);
 		this._render();
+	}
+
+	/* -------------------------------------------- */
+	/*  Spell details (inline item summary)         */
+	/* -------------------------------------------- */
+
+	/** Close every expanded spell row of one column (or both). */
+	static _clearSpellDesc(side = null) {
+		for (const s of side ? [side] : SIDES) {
+			this._spellDescOpen[s] = new Set();
+			for (const key of [...this._spellDescCache.keys()]) if (key.startsWith(`${s}|`)) this._spellDescCache.delete(key);
+		}
+	}
+
+	/**
+	 * Unique key of a spell row inside its column: Known Spells / Rituals rows by
+	 * entry + rank group + slot (the same spell may sit in several prepared slots),
+	 * Activations rows by their scroll / wand item.
+	 */
+	static _spellRowKey(rowEl) {
+		const { phActivation, phSpell, groupId, slotId } = rowEl.dataset;
+		if (phActivation) return `a:${phActivation}`;
+		const entryId = rowEl.closest("[data-ph-spell-entry]")?.dataset.phSpellEntry ?? "";
+		return `s:${entryId}:${groupId ?? ""}:${slotId ?? phSpell}`;
+	}
+
+	/**
+	 * Spell name click: expand/collapse the row's details. Off (default): only one
+	 * open per column — opening another closes the previous one. "Keep several
+	 * spell details open" setting: they stay open until the tab changes.
+	 */
+	static _toggleSpellDesc(side, key) {
+		if (!SIDES.includes(side)) return;
+		const open = this._spellDescOpen[side];
+		const cacheKey = `${side}|${key}`;
+		if (open.has(key)) {
+			open.delete(key);
+			this._spellDescCache.delete(cacheKey);
+		} else {
+			if (!this._flagSetting("keepSpellDetailsOpen")) this._clearSpellDesc(side);
+			this._spellDescOpen[side].add(key);
+			this._spellDescCache.delete(cacheKey);
+		}
+		this._render();
+	}
+
+	/**
+	 * Fill an expanded spell row's details box — what the character sheet shows
+	 * when a spell is expanded: pf2e's own `spell.getChatData()` for the row's
+	 * cast rank (rarity/trait tags, "Base X Rank / Heightened (+N)", Cast / Range /
+	 * Area / Targets / Defense / Duration lines, full description with the
+	 * heightened entries) rendered through the system's `item-summary.hbs`, with
+	 * its save label and Attack / Damage / Place template buttons (port of
+	 * `ItemSummaryRenderer#renderItemSummary`). Cached HTML is shown at once so
+	 * live re-renders don't flicker, then refreshed in the background.
+	 */
+	static async _fillSpellDesc(box, cacheKey, spell, castRank, fallbackItem = null) {
+		if (!box) return;
+		// A scroll/wand spell the character can't cast has no spellcasting entry
+		// (no `<itemId>-casting`): pf2e's spell chat data is then raw, so show the
+		// scroll/wand's own summary instead (no spell buttons).
+		const useFallback = !!fallbackItem && !spell?.spellcasting;
+		const doc = useFallback ? fallbackItem : spell;
+		const wireSpell = useFallback ? null : spell;
+		const cached = this._spellDescCache.get(cacheKey);
+		if (cached !== undefined) {
+			box.innerHTML = cached;
+			this._wireSpellDesc(box, wireSpell);
+		}
+		if (!doc?.actor) {
+			if (cached === undefined) box.innerHTML = `<p class="ph-none">—</p>`;
+			return;
+		}
+		let html;
+		try {
+			const rollOptions = castRank && !useFallback ? { castRank: String(castRank) } : {};
+			const chatData = await doc.getChatData({ secrets: doc.isOwner }, rollOptions);
+			html = await foundry.applications.handlebars.renderTemplate("systems/pf2e/templates/actors/partials/item-summary.hbs", {
+				item: doc,
+				description: chatData.description,
+				identified: game.user.isGM || !doc.isOfType?.("physical") || doc.isIdentified,
+				isCreature: !useFallback && doc.actor?.isOfType?.("creature"),
+				chatData,
+				selfEffect: null,
+				price: null
+			});
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub spell details failed for ${spell.name}`, error);
+			html = cached ?? `<p class="ph-none">—</p>`;
+		}
+		// Closed meanwhile → don't resurrect the cache entry.
+		const [side, key] = cacheKey.split("|");
+		if (!this._spellDescOpen[side]?.has(key)) return;
+		this._spellDescCache.set(cacheKey, html);
+		if (html === cached || !box.isConnected) return;
+		box.innerHTML = html;
+		this._wireSpellDesc(box, wireSpell);
+	}
+
+	/**
+	 * Wire one spell row (Known Spells / Rituals / Activations): the name toggles
+	 * the details box; an open box gets filled and its pop-out icon opens the sheet.
+	 * @param {HTMLElement} rowEl
+	 * @param {() => Item|null} getSpell     the spell (re-resolved on use)
+	 * @param {number|string|null} castRank  the row's cast rank (heightening)
+	 * @param {(spell) => Item|null} popOutDoc  document whose sheet the pop-out opens
+	 * @param {(() => Item|null)|null} getFallback  scroll/wand item (activations)
+	 */
+	static _wireSpellRowDesc(rowEl, getSpell, castRank, popOutDoc, getFallback = null) {
+		const side = rowEl.closest("[data-side]")?.dataset.side;
+		const key = this._spellRowKey(rowEl);
+		rowEl.querySelector("[data-ph-spell-sheet], [data-ph-activation-sheet]")?.addEventListener("click", () =>
+			this._toggleSpellDesc(side, key)
+		);
+		const box = rowEl.querySelector("[data-ph-spell-desc]");
+		if (!box || !SIDES.includes(side)) return;
+		const open = this._spellDescOpen[side].has(key);
+		box.hidden = !open;
+		rowEl.classList.toggle("ph-desc-open", open);
+		if (!open) return;
+		box.querySelector("[data-ph-spell-popout]")?.addEventListener("click", (event) => {
+			event.stopPropagation();
+			popOutDoc(getSpell())?.sheet?.render(true);
+		});
+		const content = box.querySelector("[data-ph-spell-desc-body]");
+		this._fillSpellDesc(content, `${side}|${key}`, getSpell(), castRank, getFallback?.() ?? null).catch((error) =>
+			console.error(`${Manager.id} | party-hub spell details failed`, error)
+		);
+	}
+
+	/** The summary's own buttons, exactly like the sheet's renderItemSummary listeners. */
+	static _wireSpellDesc(box, spell) {
+		if (!spell?.actor?.isOfType?.("creature")) return;
+		for (const btn of box.querySelectorAll("button[data-action]")) {
+			btn.addEventListener("click", (event) => {
+				event.stopPropagation();
+				switch (btn.dataset.action) {
+					case "spellAttack":
+						return spell.rollAttack(event);
+					case "spellDamage":
+						return spell.rollDamage(event);
+					case "spellTemplate":
+						return spell.placeTemplate();
+				}
+			});
+		}
 	}
 
 	/** A spell of an entry — activation spells live on their scroll/wand, not in actor.items. */
@@ -2102,6 +2560,24 @@ export class PartyHubTool {
 		const n = /^[+-]/.test(text) ? current + Number(text) : Number(text);
 		if (!Number.isFinite(n)) return this._render();
 		await actor.update({ "system.details.xp.value": Math.max(0, Math.round(n)) });
+	}
+
+	/**
+	 * Sheet's HP / Temp HP inputs (sidebar.hbs, data-allow-delta): absolute value
+	 * or a "+5" / "-8" delta. Current HP clamps to 0..max, Temp HP to min 0.
+	 * Same field the sheet writes — a delta does NOT consume Temp HP first.
+	 */
+	static async _setHp(actor, key, raw) {
+		const hp = actor?.system?.attributes?.hp;
+		if (!hp || !this._canWrite(actor) || !["value", "temp"].includes(key)) return this._render();
+		const text = String(raw ?? "").trim();
+		const current = Number(hp[key]) || 0;
+		const n = /^[+-]/.test(text) ? current + Number(text) : Number(text);
+		if (text === "" || !Number.isFinite(n)) return this._render();
+		let next = Math.max(0, Math.round(n));
+		if (key === "value") next = Math.min(Math.max(0, Number(hp.max) || 0), next);
+		if (next === current) return this._render();
+		await actor.update({ [`system.attributes.hp.${key}`]: next });
 	}
 
 	/* -------------------------------------------- */
@@ -2974,7 +3450,8 @@ export class PartyHubTool {
 			if (!Manager.isEnabled(DyingAutomationTool.id) || !combat?.started) return;
 			const combatant = combat.combatants?.get(current?.combatantId);
 			const actor = combatant?.actor;
-			if (!actor || combatant.defeated || !actor.isOwner || !this._isAssigned(actor)) return;
+			// _isHubCharacter, not _isAssigned: the latter is false while the hub is closed.
+			if (!actor || combatant.defeated || !actor.isOwner || !this._isHubCharacter(actor)) return;
 			const key = `${combat.id}:${combat.round}:${combatant.id}`;
 			if (this._recoveryDone.has(key)) return;
 			this._recoveryDone.add(key);
@@ -2982,6 +3459,152 @@ export class PartyHubTool {
 		} catch (error) {
 			console.error(`${Manager.id} | party-hub auto recovery check failed`, error);
 		}
+	}
+
+	/* Auto roll saves (setting `autoSaves`, players only) ---------- */
+
+	/** Ids of chat messages created during this session (old chat history never auto-rolls). */
+	static _autoSaveFresh = new Set();
+
+	/** `<messageId>:<tokenId>` saves already rolled (or found rolled) — never twice. */
+	static _autoSaveDone = new Set();
+
+	/** Message ids being worked on; a hook arriving meanwhile queues one more pass. */
+	static _autoSaveBusy = new Set();
+	static _autoSaveAgain = new Set();
+
+	/** How long to wait for pf2e-toolbelt to draw the Target Helper rows. */
+	static AUTO_SAVE_TIMEOUT_MS = 8000;
+
+	/**
+	 * `createChatMessage` / `updateChatMessage` (every client). Only messages
+	 * created after this client loaded count, so the hook re-check on update
+	 * covers targets set after posting (toolbelt's "set targets" button)
+	 * without ever rolling for old chat history. GM clients never roll.
+	 */
+	static _queueAutoSaves(message, created) {
+		try {
+			if (game.user.isGM || !message?.id) return;
+			if (created) this._autoSaveFresh.add(message.id);
+			if (!this._autoSaveFresh.has(message.id)) return;
+			if (!Manager.isEnabled(this.id) || !this._flagSetting("autoSaves")) return;
+			if (!this._autoSaveTargets(message).length) return;
+			if (this._autoSaveBusy.has(message.id)) {
+				this._autoSaveAgain.add(message.id);
+				return;
+			}
+			this._autoRollSaves(message).catch((error) =>
+				console.error(`${Manager.id} | party-hub auto saves failed`, error)
+			);
+		} catch (error) {
+			console.error(`${Manager.id} | party-hub auto saves failed`, error);
+		}
+	}
+
+	/**
+	 * Target tokens of the message's pf2e-toolbelt Target Helper data
+	 * (`flags["pf2e-toolbelt"].targetHelper.targets` / `splashTargets`, token
+	 * uuids) whose actor is one of this user's Party Hub characters (either
+	 * side, the hub window may be closed), owned, and not handled yet. No
+	 * Target Helper data (module off, card without targets) → none.
+	 */
+	static _autoSaveTargets(message) {
+		const data = message.flags?.["pf2e-toolbelt"]?.targetHelper;
+		if (!data) return [];
+		const assignments = this._assignments();
+		const assigned = new Set(SIDES.map((side) => assignments[side]).filter(Boolean));
+		if (!assigned.size) return [];
+		const uuids = [...(data.targets ?? []), ...(data.splashTargets ?? [])]
+			.map((target) => (typeof target === "string" ? target : target?.uuid))
+			.filter(Boolean);
+		const tokens = [];
+		for (const uuid of new Set(uuids)) {
+			let token = null;
+			try {
+				token = fromUuidSync(uuid);
+			} catch {
+				continue;
+			}
+			const actor = token?.actor;
+			if (!actor || !assigned.has(actor.id) || !actor.isOwner) continue;
+			if (this._autoSaveDone.has(`${message.id}:${token.id}`)) continue;
+			tokens.push(token);
+		}
+		return tokens;
+	}
+
+	/**
+	 * Rolls through pf2e-toolbelt's own per-target dice link
+	 * (`.target-row a[data-action="roll-save"]`, only drawn for an owner whose
+	 * save isn't rolled yet), so the result lands in the row / message flags
+	 * exactly like a manual click, Dice So Nice included. Rows carry no token
+	 * id, so a row is matched by its `.name` text (owners always see the real
+	 * name). The live chat element is used when there is one; otherwise the
+	 * message is rendered off-screen (`renderHTML` fires the same render hook
+	 * toolbelt draws its rows in). Dialog hidden (macro rule): toolbelt skips
+	 * the dialog for a single target when `shiftKey` differs from the user's
+	 * "show check dialogs" choice, so shift is sent exactly when that is on.
+	 */
+	static async _autoRollSaves(message) {
+		const id = message.id;
+		this._autoSaveBusy.add(id);
+		try {
+			const pending = new Map(this._autoSaveTargets(message).map((token) => [token.id, token]));
+			const deadline = Date.now() + this.AUTO_SAVE_TIMEOUT_MS;
+			const liveDeadline = Date.now() + 1500;
+			let detached = null;
+			while (pending.size && Date.now() < deadline) {
+				let roots = [...document.querySelectorAll(`li.chat-message[data-message-id="${id}"]`)].filter(
+					(el) => el.querySelector(".target-row")
+				);
+				if (!roots.length && detached) roots = [detached];
+				if (!roots.length && !detached && Date.now() >= liveDeadline) {
+					const fresh = game.messages.get(id) ?? message;
+					detached = (await fresh.renderHTML?.()) ?? null;
+					continue;
+				}
+				for (const [tokenId, token] of [...pending]) {
+					const row = this._autoSaveRow(roots, token.name);
+					if (!row) continue;
+					pending.delete(tokenId);
+					this._autoSaveDone.add(`${id}:${tokenId}`);
+					const link = row.querySelector('a[data-action="roll-save"]');
+					if (!link) continue; // already rolled (or no save for this target)
+					console.log(`${Manager.id} | party-hub auto-rolling save for ${token.name}`);
+					link.dispatchEvent(
+						new MouseEvent("click", {
+							bubbles: true,
+							cancelable: true,
+							shiftKey: !!game.user.settings?.showCheckDialogs
+						})
+					);
+				}
+				if (pending.size) await new Promise((resolve) => setTimeout(resolve, 150));
+			}
+			if (pending.size) {
+				console.log(
+					`${Manager.id} | party-hub auto saves: no Target Helper row found for ${[...pending.values()]
+						.map((token) => token.name)
+						.join(", ")}`
+				);
+			}
+		} finally {
+			this._autoSaveBusy.delete(id);
+			if (this._autoSaveAgain.delete(id)) {
+				const latest = game.messages.get(id);
+				if (latest) this._queueAutoSaves(latest, false);
+			}
+		}
+	}
+
+	/** First Target Helper row named `name` in any of the message elements. */
+	static _autoSaveRow(roots, name) {
+		for (const root of roots) {
+			for (const row of root.querySelectorAll(".target-row")) {
+				if (row.querySelector(".target-header .name")?.textContent?.trim() === name) return row;
+			}
+		}
+		return null;
 	}
 
 	/** Sheet's `system.initiative.statistic` select. */
@@ -3668,7 +4291,15 @@ class PartyHubWindow extends rememberWindowPosition(
 			const itemId = rowEl.dataset.phActivation;
 			const item = () => actor?.items.get(itemId);
 			rowEl.querySelector("[data-ph-activation-chat]")?.addEventListener("click", (event) => item()?.toMessage(event));
-			rowEl.querySelector("[data-ph-activation-sheet]")?.addEventListener("click", () => item()?.sheet.render(true));
+			// Name → expand the spell's details; the box's pop-out icon opens the scroll/wand sheet.
+			const embedded = () => {
+				try {
+					return item()?.embeddedSpell ?? null;
+				} catch {
+					return null;
+				}
+			};
+			PartyHubTool._wireSpellRowDesc(rowEl, embedded, null, () => item(), () => item());
 			rowEl.querySelector("[data-ph-activation-draw]")?.addEventListener("click", () => PartyHubTool._drawItem(actor, itemId));
 			rowEl.querySelector("[data-ph-activation-use]")?.addEventListener("click", async (event) => {
 				const btn = event.currentTarget;
@@ -3793,11 +4424,9 @@ class PartyHubWindow extends rememberWindowPosition(
 				rowEl.querySelector("[data-ph-spell-chat]")?.addEventListener("click", (event) =>
 					PartyHubTool._spellToChat(actor, spellId, castRank, event, entryId)
 				);
-				// Activation spells live on their scroll/wand/staff → open that item's sheet.
-				rowEl.querySelector("[data-ph-spell-sheet]")?.addEventListener("click", () => {
-					const spell = PartyHubTool._spellOf(actor, entryId, spellId);
-					(spell?.parentItem ?? spell)?.sheet?.render(true);
-				});
+				// Name → expand the details under the row; the box's pop-out icon opens
+				// the sheet (activation spells live on their scroll/wand/staff → that item's sheet).
+				PartyHubTool._wireSpellRowDesc(rowEl, () => PartyHubTool._spellOf(actor, entryId, spellId), castRank, (spell) => spell?.parentItem ?? spell);
 				rowEl.querySelector("[data-ph-draw]")?.addEventListener("click", () =>
 					PartyHubTool._drawItem(actor, rowEl.querySelector("[data-ph-draw]").dataset.phDraw)
 				);
@@ -3859,6 +4488,17 @@ class PartyHubWindow extends rememberWindowPosition(
 			el.addEventListener("contextmenu", (event) => {
 				event.preventDefault();
 				PartyHubTool._adjustResource(actor, slug, -1);
+			});
+		});
+		root.querySelectorAll("input[data-ph-hp]").forEach((input) => {
+			const actor = game.actors.get(input.closest("[data-actor-id]")?.dataset.actorId);
+			input.addEventListener("focus", () => input.select());
+			input.addEventListener("change", () => PartyHubTool._setHp(actor, input.dataset.phHp, input.value));
+			input.addEventListener("keydown", (event) => {
+				if (event.key === "Enter") {
+					event.preventDefault();
+					input.blur();
+				}
 			});
 		});
 		root.querySelectorAll("input[data-ph-xp]").forEach((input) => {
@@ -3984,6 +4624,75 @@ class PartyHubWindow extends rememberWindowPosition(
 				const item = main()?.item;
 				const ammo = actor.items.get(event.currentTarget.value);
 				item?.update({ system: { selectedAmmoId: ammo?.id ?? null } })?.catch?.(warn);
+			});
+
+			// Reload weapons: loaded rounds + inline ammo dropdown (sheet's ammo block / WeaponReloader).
+			const weapon = () => PartyHubTool._reloadWeaponOf(actor, main());
+			row.querySelectorAll("[data-ph-round]").forEach((roundRow) => {
+				const roundId = roundRow.dataset.phRound;
+				const roundName = roundRow.querySelector("[data-ph-round-sheet]");
+				roundName?.addEventListener("click", () => PartyHubTool._toggleReloadDesc(roundName.dataset.descKey));
+				const roundDesc = roundRow.querySelector("[data-ph-reload-desc]");
+				if (roundDesc && roundName)
+					PartyHubTool._fillReloadDesc(roundDesc, roundName.dataset.descKey, weapon()?.subitems?.get(roundId)).catch(warn);
+				roundRow.querySelector("[data-ph-round-select]")?.addEventListener("click", () =>
+					PartyHubTool._selectRound(actor, weapon(), roundId).catch(warn)
+				);
+				roundRow.querySelector("[data-ph-round-unload]")?.addEventListener("click", (event) =>
+					PartyHubTool._unloadRound(actor, weapon(), roundId, event).catch(warn)
+				);
+				const qty = roundRow.querySelector("input[data-ph-round-qty]");
+				qty?.addEventListener("keydown", (event) => {
+					if (event.key === "Enter") {
+						event.preventDefault();
+						qty.blur();
+					}
+				});
+				qty?.addEventListener("change", (event) => {
+					event.stopPropagation();
+					PartyHubTool._setRoundQuantity(actor, weapon(), roundId, qty.value).catch(warn);
+				});
+			});
+			row.querySelector("[data-ph-reload-toggle]")?.addEventListener("click", () => {
+				const item = weapon();
+				if (item) PartyHubTool._toggleReload(actor, item.id);
+			});
+			// Keep the dropdown's own scroll across live re-renders (expanding a description re-renders).
+			const reloadList = row.querySelector(".ph-reload-list");
+			if (reloadList) {
+				const scrollKey = `${actor.id}:${itemId}`;
+				reloadList.scrollTop = PartyHubTool._reloadListScroll.get(scrollKey) ?? 0;
+				reloadList.addEventListener("scroll", () => PartyHubTool._reloadListScroll.set(scrollKey, reloadList.scrollTop), {
+					passive: true
+				});
+			}
+			row.querySelectorAll("[data-ph-reload-ammo]").forEach((choice) => {
+				const ammoId = choice.dataset.phReloadAmmo;
+				const choiceName = choice.querySelector("[data-ph-reload-sheet]");
+				choiceName?.addEventListener("click", () => PartyHubTool._toggleReloadDesc(choiceName.dataset.descKey));
+				const choiceDesc = choice.querySelector("[data-ph-reload-desc]");
+				if (choiceDesc && choiceName)
+					PartyHubTool._fillReloadDesc(choiceDesc, choiceName.dataset.descKey, actor.items.get(ammoId)).catch(warn);
+				choice.querySelectorAll("button[data-ph-reload-load]").forEach((button) =>
+					button.addEventListener("click", async () => {
+						if (button.disabled) return;
+						button.disabled = true; // no double loads while the attach is in flight
+						try {
+							const strike = main();
+							await PartyHubTool._reloadWeapon(
+								actor,
+								PartyHubTool._reloadWeaponOf(actor, strike),
+								ammoId,
+								button.dataset.phReloadLoad === "all",
+								strike?.ammunition?.reloadGlyph ?? null
+							);
+						} catch (error) {
+							warn(error);
+						} finally {
+							button.disabled = false;
+						}
+					})
+				);
 			});
 		});
 

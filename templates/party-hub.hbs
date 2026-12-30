@@ -346,6 +346,14 @@
 {{!-- Roll-option toggles (sheet's Actions-tab toggles.hbs), always first --}}
 {{> phToggles toggles=col.toggles}}
 {{/inline}}
+{{!-- Spell details box under a spell row (the sheet's expandable item summary). Shown + filled by
+      PartyHubTool._wireSpellRowDesc when the row is open; the pop-out icon opens the full sheet. --}}
+{{#*inline "phSpellDesc"}}
+<div class="ph-spell-desc" data-ph-spell-desc hidden>
+    <a class="ph-spell-popout" data-ph-spell-popout data-tooltip="{{@root.i18n 'spellPopOut'}}" aria-label="{{@root.i18n 'spellPopOut'}}"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+    <div class="ph-spell-desc-body" data-ph-spell-desc-body></div>
+</div>
+{{/inline}}
 {{#*inline "phSpells"}}
 {{#each col.spells as |entry|}}
 <div class="ph-spell-entry" data-ph-spell-entry="{{entry.id}}">
@@ -436,6 +444,7 @@
                     {{/if}}
                 </span>
             </div>
+            {{> phSpellDesc}}
         </li>
         {{/if}}
         {{/each}}
@@ -492,6 +501,7 @@
                     {{/if}}
                 </span>
             </div>
+            {{> phSpellDesc}}
         </li>
         {{/each}}
     </ul>
@@ -625,6 +635,13 @@
                     </div>
                 </div>
                 <p class="hint">{{@root.i18n 'settings.lockTogglesHint'}}</p>
+                <div class="form-group">
+                    <label for="ph-keep-spell-details">{{@root.i18n 'settings.keepSpellDetailsOpen'}}</label>
+                    <div class="form-fields">
+                        <input type="checkbox" id="ph-keep-spell-details" name="keepSpellDetailsOpen"{{#if settings.keepSpellDetailsOpen}} checked{{/if}}>
+                    </div>
+                </div>
+                <p class="hint">{{@root.i18n 'settings.keepSpellDetailsOpenHint'}}</p>
             </fieldset>
 
             <fieldset class="ph-settings-group">
@@ -645,6 +662,13 @@
                     </div>
                 </div>
                 <p class="hint">{{@root.i18n 'settings.autoRecoveryHint'}}{{#if settings.autoInitiativeLocked}} {{@root.i18n 'settings.autoRollInitiativeGm'}}{{/if}}</p>
+                <div class="form-group{{#if settings.autoInitiativeLocked}} ph-disabled{{/if}}">
+                    <label for="ph-auto-saves">{{@root.i18n 'settings.autoSaves'}}</label>
+                    <div class="form-fields">
+                        <input type="checkbox" id="ph-auto-saves" name="autoSaves"{{#if settings.autoSaves}} checked{{/if}}{{#if settings.autoInitiativeLocked}} disabled{{/if}}>
+                    </div>
+                </div>
+                <p class="hint">{{@root.i18n 'settings.autoSavesHint'}}{{#if settings.autoInitiativeLocked}} {{@root.i18n 'settings.autoRollInitiativeGm'}}{{/if}}</p>
             </fieldset>
 
             <fieldset class="ph-settings-group">
@@ -787,12 +811,16 @@
                     <h3 class="ph-name">{{col.name}}</h3>
                     <div class="ph-hp-label">
                         <span>{{@root.i18n 'hp'}}</span>
-                        <span class="ph-hp-value">{{col.hp.value}} / {{col.hp.max}}</span>
+                        <span class="ph-hp-value ph-hp-edit">
+                            <input type="text" value="{{col.hp.value}}" placeholder="0" data-ph-hp="value" {{#unless col.canWrite}}disabled{{/unless}}> / {{col.hp.max}}
+                        </span>
                     </div>
                     <div class="ph-bar ph-hp-bar ph-{{col.hpState}}"><div style="width: {{col.hp.pct}}%"></div></div>
                     <div class="ph-hp-label ph-temp-label">
                         <span>{{@root.i18n 'tempHp'}}</span>
-                        <span class="ph-hp-value">{{col.hp.temp}}</span>
+                        <span class="ph-hp-value ph-hp-edit">
+                            <input type="text" value="{{col.hp.temp}}" placeholder="0" data-ph-hp="temp" {{#unless col.canWrite}}disabled{{/unless}}>
+                        </span>
                     </div>
                     <div class="ph-bar ph-temp-bar"><div style="width: {{col.hp.tempPct}}%"></div></div>
                 </div>
@@ -1086,8 +1114,60 @@
                                 {{/each}}
                             </select>
                             {{/if}}
-                            {{#if atk.needsReload}}
-                            <span class="ph-hands">{{@root.i18n 'reloadOnSheet'}}</span>
+                            {{#if atk.reload}}
+                            {{!-- Port of the sheet's reload-weapon ammo block; Reload opens an inline ammo dropdown --}}
+                            <div class="ph-reload">
+                                {{#each atk.reload.loaded as |round|}}
+                                <div class="ph-round{{#if round.selected}} ph-selected{{/if}}" data-ph-round="{{round.id}}">
+                                    <button type="button" class="ph-round-select" data-ph-round-select {{#if round.selected}}inert{{/if}}{{#unless atk.reload.canWrite}} disabled{{/unless}} data-tooltip="{{#if round.selected}}{{@root.i18n 'reloadSelected'}}{{else}}{{@root.i18n 'reloadSelect'}}{{/if}}">
+                                        <img src="{{round.img}}" alt="" width="20" height="20">
+                                    </button>
+                                    <a class="ph-round-name{{#if round.expanded}} ph-open{{/if}}" data-ph-round-sheet data-desc-key="{{round.descKey}}">{{round.name}}</a>
+                                    {{#if round.isTemporary}}<i class="fa-solid fa-stopwatch" data-tooltip="{{localize 'PF2E.TemporaryItemToolTip'}}"></i>{{/if}}
+                                    <span class="ph-round-qty">
+                                        <input type="text" data-ph-round-qty value="{{round.quantity}}" {{#unless atk.reload.canWrite}}disabled{{/unless}}>
+                                        <span>/ {{round.max}}</span>
+                                    </span>
+                                    {{#if atk.reload.canWrite}}
+                                    <button type="button" class="ph-round-unload" data-ph-round-unload data-tooltip="{{localize 'PF2E.Item.Physical.Attach.Detach.Label'}}">
+                                        <i class="fa-solid fa-eject" inert></i>
+                                    </button>
+                                    {{/if}}
+                                    {{#if round.expanded}}<div class="ph-reload-desc" data-ph-reload-desc></div>{{/if}}
+                                </div>
+                                {{/each}}
+                                {{#if atk.reload.remaining}}
+                                <div class="ph-reload-line">
+                                    {{#if atk.reload.canWrite}}
+                                    <button type="button" class="ph-aux-btn ph-reload-toggle{{#if atk.reload.open}} ph-open{{/if}}" data-ph-reload-toggle>
+                                        <span>{{localize 'PF2E.Actions.Interact.Reload.Title'}}</span>
+                                        {{#if atk.reload.glyph}}{{#if atk.reload.glyphIcon}}<img class="ph-glyph" src="{{atk.reload.glyphIcon}}" alt="{{atk.reload.glyph}}">{{else}}<span class="action-glyph">{{atk.reload.glyph}}</span>{{/if}}{{/if}}
+                                        <i class="fa-solid fa-caret-{{#if atk.reload.open}}up{{else}}down{{/if}}"></i>
+                                    </button>
+                                    {{/if}}
+                                    <span class="ph-hands">{{atk.reload.emptyLabel}}</span>
+                                </div>
+                                {{#if atk.reload.open}}
+                                <ul class="ph-reload-list ph-scroll">
+                                    {{#each atk.reload.choices as |choice|}}
+                                    <li class="ph-reload-choice{{#if choice.depleted}} ph-depleted{{/if}}" data-ph-reload-ammo="{{choice.id}}">
+                                        <img src="{{choice.img}}" alt="" width="20" height="20">
+                                        <a class="ph-round-name{{#if choice.expanded}} ph-open{{/if}}" data-ph-reload-sheet data-desc-key="{{choice.descKey}}">{{choice.name}}</a>
+                                        {{#if choice.isTemporary}}<i class="fa-solid fa-stopwatch" data-tooltip="{{localize 'PF2E.TemporaryItemToolTip'}}"></i>{{/if}}
+                                        <span class="ph-reload-count">x{{choice.quantity}}{{#if choice.uses}} ({{choice.uses}}){{/if}}</span>
+                                        <button type="button" class="ph-aux-btn" data-ph-reload-load {{#if choice.depleted}}disabled{{/if}}>{{localize 'PF2E.Item.Weapon.Reloader.Reload1'}}</button>
+                                        {{#if atk.reload.showAll}}
+                                        <button type="button" class="ph-aux-btn" data-ph-reload-load="all" {{#if choice.depleted}}disabled{{/if}}>{{localize 'PF2E.Item.Weapon.Reloader.ReloadAll'}}</button>
+                                        {{/if}}
+                                        {{#if choice.expanded}}<div class="ph-reload-desc" data-ph-reload-desc></div>{{/if}}
+                                    </li>
+                                    {{else}}
+                                    <li class="ph-none">{{localize 'PF2E.Item.Weapon.Reloader.EmptyMessage'}}</li>
+                                    {{/each}}
+                                </ul>
+                                {{/if}}
+                                {{/if}}
+                            </div>
                             {{/if}}
 
                             {{#if atk.aux.length}}

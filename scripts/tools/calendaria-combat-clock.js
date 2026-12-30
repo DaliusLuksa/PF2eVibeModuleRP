@@ -12,6 +12,15 @@ const MIN_HEARTBEAT_SEC = 10;
 const WATCHDOG_SAVE_TIMEOUT_MS = 20000;
 /** Fallback join request if `calendaria.ready` never reaches us. */
 const JOIN_REQUEST_FALLBACK_MS = 20000;
+/**
+ * TEMPORARY save diagnostics (2026-12-19): on GM clients, log every world-time save
+ * (`game.time.advance`) — who made it, how long it took, whether it ever finished — plus
+ * socket disconnects, to find why Calendaria's own commit stops landing on the friend's
+ * server. Set to false (or remove the block) once the cause is known.
+ */
+const SAVE_DIAGNOSTICS = true;
+/** A save still unfinished after this long gets a "STILL PENDING" line. */
+const SAVE_PENDING_WARN_MS = 20000;
 
 /**
  * Calendaria Combat Clock — tri-state combat time for the real-time clock.
@@ -89,6 +98,10 @@ export class CalendariaCombatClockTool {
 	/** Client side: last logged combat-mismatch key, so the warning isn't repeated every beat. */
 	static _lastMismatchKey = null;
 	static _calendariaReady = false;
+	/** Save diagnostics state (see SAVE_DIAGNOSTICS). */
+	static _diag = { nextId: 1, inflight: new Map(), lastCalendariaStart: 0, lastCalendariaEnd: 0 };
+	/** Label for the next `game.time.advance` call made by this tool (read synchronously). */
+	static _diagLabel = null;
 
 	static init() {}
 
@@ -116,6 +129,7 @@ export class CalendariaCombatClockTool {
 		setTimeout(() => { if (!this._calendariaReady) this._joinSync(); }, JOIN_REQUEST_FALLBACK_MS);
 
 		if (game.user.isGM) {
+			this._installSaveDiagnostics();
 			this._startHeartbeat();
 			Hooks.on("updateSetting", setting => {
 				if (setting?.key === "calendaria.timeAdvanceInterval") this._startHeartbeat();
@@ -229,6 +243,7 @@ export class CalendariaCombatClockTool {
 		if (newRound === 1) return;
 		const secs = this._secondsPerRound();
 		try {
+			this._diagLabel = "VibeModuleRP round";
 			await game.time.advance(secs);
 		} catch (e) {
 			console.warn(`${Manager.id} | round advance failed`, e);
@@ -315,7 +330,7 @@ export class CalendariaCombatClockTool {
 		const saved = await this._saveUnsaved(tc, "watchdog");
 		if (saved > 0) {
 			const stuckFor = Math.round((Date.now() - this._stuckSince) / 1000);
-			console.log(`${Manager.id} | Calendaria clock: commit not landing — watchdog saved ${saved}s of real-time clock to world time (unsaved above ${threshold}s, first seen ${stuckFor}s ago)`);
+			console.log(`${Manager.id} | Calendaria clock: commit not landing — watchdog saved ${saved}s of real-time clock to world time (unsaved above ${threshold}s, first seen ${stuckFor}s ago)${this._diagSummary()}`);
 		}
 	}
 
@@ -331,6 +346,7 @@ export class CalendariaCombatClockTool {
 		if (!(unsaved >= 1)) return 0;
 		this._saveBusy = true;
 		try {
+			this._diagLabel = `VibeModuleRP ${reason}`;
 			await Promise.race([
 				game.time.advance(unsaved),
 				new Promise((_, reject) => setTimeout(() => reject(new Error(`${reason} save timed out`)), WATCHDOG_SAVE_TIMEOUT_MS))
@@ -407,6 +423,95 @@ export class CalendariaCombatClockTool {
 			const who = game.users.get(senderId)?.name ?? senderId;
 			console.log(`${Manager.id} | Calendaria clock: time sync — saved ${saved}s for ${who} (was ${data?.behind ?? "?"}s behind)`);
 		}
+	}
+
+	/* -------------------------------------------- */
+	/*  TEMPORARY save diagnostics                  */
+	/* -------------------------------------------- */
+
+	/**
+	 * GM clients: wrap this client's `game.time.advance` (own property over the GameTime
+	 * method; the caller still gets the ORIGINAL promise, rejections included) and log
+	 * every save as one line when it settles, a "STILL PENDING" line if it hasn't after
+	 * SAVE_PENDING_WARN_MS, and socket disconnects/reconnects. The question to answer:
+	 * when Calendaria stops landing commits, is its save hanging (pending forever) or is
+	 * it never attempted at all — and does it start right after a disconnect or right
+	 * after one of our own saves?
+	 */
+	static _installSaveDiagnostics() {
+		if (!SAVE_DIAGNOSTICS) return;
+		const time = game.time;
+		if (!time || typeof time.advance !== "function" || time._vibeSaveDiag) return;
+		const original = time.advance;
+		const tool = this;
+		time.advance = function (delta, options) {
+			const label = tool._diagLabel;
+			tool._diagLabel = null;
+			const promise = original.call(this, delta, options);
+			try { tool._trackSave(promise, delta, label, new Error().stack); } catch {}
+			return promise;
+		};
+		time._vibeSaveDiag = true;
+		try {
+			game.socket?.on("disconnect", reason => console.log(`${Manager.id} | Calendaria clock diag: socket DISCONNECTED (${reason})${this._diagSummary()}`));
+			game.socket?.io?.on?.("reconnect", attempt => console.log(`${Manager.id} | Calendaria clock diag: socket reconnected (attempt ${attempt})${this._diagSummary()}`));
+		} catch {}
+		console.log(`${Manager.id} | Calendaria clock diag: save logging active (primary GM: ${this._isPrimaryGM()}, interval ${this._advanceIntervalSec()}s)`);
+	}
+
+	/** Who called `game.time.advance`: our label, else Calendaria / another module from the stack. */
+	static _diagCaller(label, stack) {
+		if (label) return label;
+		const s = String(stack ?? "");
+		if (s.includes("/modules/calendaria/")) return "Calendaria";
+		const lines = s.split("\n").slice(1).filter(l => l.trim() && !l.includes("calendaria-combat-clock.js"));
+		const m = lines[0]?.match(/\/(modules|systems)\/([^/]+)\//);
+		if (m) return `${m[1] === "systems" ? "system" : "module"} ${m[2]}`;
+		return lines[0]?.match(/\/scripts\/foundry\.mjs/) ? "Foundry core" : "unknown";
+	}
+
+	static _trackSave(promise, delta, label, stack) {
+		const d = this._diag;
+		const id = d.nextId++;
+		const who = this._diagCaller(label, stack);
+		const seconds = typeof delta === "number" ? delta : JSON.stringify(delta);
+		const start = Date.now();
+		const before = game.time.worldTime;
+		const overlapping = [...d.inflight.values()].map(e => `#${e.id} ${e.who}`).join(", ") || "none";
+		const entry = { id, who, seconds, start, settled: false };
+		d.inflight.set(id, entry);
+		if (who === "Calendaria") d.lastCalendariaStart = start;
+		const tag = `save #${id} by ${who} (+${seconds}s)`;
+		const timer = setTimeout(() => {
+			if (entry.settled) return;
+			entry.warned = true;
+			console.log(`${Manager.id} | Calendaria clock diag: ${tag} STILL PENDING after ${Math.round(SAVE_PENDING_WARN_MS / 1000)}s (started ${new Date(start).toLocaleTimeString()}, other saves in flight at start: ${overlapping})`);
+		}, SAVE_PENDING_WARN_MS);
+		const finish = (ok, error) => {
+			entry.settled = true;
+			clearTimeout(timer);
+			d.inflight.delete(id);
+			if (who === "Calendaria") d.lastCalendariaEnd = Date.now();
+			const ms = Date.now() - start;
+			const took = ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+			const late = entry.warned ? " — settled LATE" : "";
+			const result = ok ? "ok" : `FAILED (${error?.message ?? error})`;
+			const overlapNote = overlapping === "none" ? "" : `, overlapped: ${overlapping}`;
+			// Calendaria's direct mode (interval ≤ 1 s) saves every second: only log problems there.
+			if (ok && !entry.warned && who === "Calendaria" && this._advanceIntervalSec() <= 1) return;
+			console.log(`${Manager.id} | Calendaria clock diag: ${tag} ${result} in ${took}${late} (world ${before} → ${game.time.worldTime}${overlapNote})`);
+		};
+		Promise.resolve(promise).then(() => finish(true), error => finish(false, error));
+	}
+
+	/** One-line state for the watchdog / disconnect lines: in-flight saves and Calendaria's last save. */
+	static _diagSummary() {
+		if (!SAVE_DIAGNOSTICS) return "";
+		const d = this._diag;
+		const now = Date.now();
+		const ago = t => (t ? `${Math.round((now - t) / 1000)}s ago` : "never");
+		const inflight = [...d.inflight.values()].map(e => `#${e.id} ${e.who} ${Math.round((now - e.start) / 1000)}s`).join(", ") || "none";
+		return ` [diag: in flight: ${inflight}; last Calendaria save started ${ago(d.lastCalendariaStart)}, finished ${ago(d.lastCalendariaEnd)}]`;
 	}
 
 	static _timeClock() {

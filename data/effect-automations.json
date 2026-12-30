@@ -153,6 +153,52 @@
           "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.CindSwrmImmune01"
         ]
       }
+    },
+    {
+      "id": "GiftOfDuskRule01",
+      "effectUuid": "Compendium.pf2e-vibemodulerp.vibe-spell-effects.Item.GiftOfDuskEff001",
+      "trigger": "casterTurnStart",
+      "triggers": [
+        "casterTurnStart"
+      ],
+      "roll": {
+        "type": "fortitude",
+        "dc": 20,
+        "useCasterDC": true
+      },
+      "removeOnTrigger": false,
+      "replacePrevious": false,
+      "expireAtCasterTurn": false,
+      "affliction": {
+        "name": "Dusk's Freedom",
+        "maxStage": 3,
+        "lockStage": 3,
+        "initialStage": {
+          "failure": 1,
+          "critical-failure": 2
+        },
+        "successDuration": {
+          "value": 1,
+          "unit": "minutes"
+        },
+        "noDuplicate": true,
+        "linkCreature": [
+          {
+            "minRank": 1,
+            "uuid": "Compendium.pf2e.pathfinder-monster-core.Actor.VotlWUsFKdOrHWF6"
+          },
+          {
+            "minRank": 6,
+            "uuid": "Compendium.pf2e.pathfinder-monster-core.Actor.5meW7DytYnF7Iq2V"
+          }
+        ]
+      },
+      "outcomes": {
+        "criticalSuccess": [],
+        "success": [],
+        "failure": [],
+        "criticalFailure": []
+      }
     }
   ]
 }
